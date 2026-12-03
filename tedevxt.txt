@@ -1,0 +1,2639 @@
+--[[
+    Dev-Murder Repository (DM-Archive)
+    Multi-Source Luau Script Hub on Rayfield Gen2
+    Version: v2.6.3-gen2
+]]
+
+-- ============================================================
+-- 1. SERVICES & SAFE ACCESS
+-- ============================================================
+local function safeGetService(name)
+    local ok, svc = pcall(function() return game:GetService(name) end)
+    return ok and svc or nil
+end
+
+local HttpService         = safeGetService("HttpService")
+local Players             = safeGetService("Players")
+local LogService          = safeGetService("LogService")
+local CoreGui             = safeGetService("CoreGui")
+local MarketplaceService  = safeGetService("MarketplaceService")
+
+local LocalPlayer = Players and Players.LocalPlayer or nil
+
+-- ============================================================
+-- 2. CONFIG
+-- ============================================================
+local Config = {
+    HubName         = "Dev-Murder Repository",
+    HubSubtitle     = "Multi-Source Script Archive",
+    Version         = "v2.6.3-gen2",
+    DefaultTheme    = "frost",
+    DefaultLocale   = "en",
+    Themes          = { "default", "cobalt", "ember", "amethyst", "frost", "rose" },
+    Locales         = { "en", "it", "es", "fr", "de" },
+
+    ConfigFileName  = "DevMurderRepository",
+    CacheFolder     = "DM_Archive_Cache",
+
+    FileLibrary     = "DM_Archive_Cache/library.json",
+    FileSettings    = "DM_Archive_Cache/settings.json",
+    FileLiked       = "DM_Archive_Cache/liked.json",
+    FileDevLogs     = "DM_Archive_Cache/dev_console.log",
+    FileCacheSBX    = "DM_Archive_Cache/cache_scriptblox.json",
+    FileCacheAny    = "DM_Archive_Cache/cache_any.json",
+    FileSecureFlag  = "DM_Archive_Cache/rayfield_secure.flag",
+
+    MinPageSize     = 5,
+    MaxPageSize     = 50,
+    DefaultPage     = 20,
+    LibraryMaxSlots = 35,
+
+    MaxActivityBuffer = 400,
+    MaxRemoteBuffer   = 300,
+    MaxOutputBuffer   = 300,
+    MaxDevBuffer      = 400,
+
+    Icons = {
+        Search   = 100604009889706,
+        Library  = 125823673784681,
+        Executor = 80387863064905,
+        Dev      = 129180860773723,
+        Spy      = 93364949241311,
+        Activity = 125626312718314,
+        Output   = 83277910885129,
+        Debug    = 129180860773723,
+        Settings = 129180860773723,
+        Credits  = 100604009889706,
+    },
+}
+
+-- Secure Mode: impostato PRIMA di caricare Rayfield Gen2 (disattivato in debug per vedere i log)
+local secureFlagPersisted = false
+pcall(function()
+    if type(isfile) == "function" and type(readfile) == "function" then
+        if isfile(Config.FileSecureFlag) and tostring(readfile(Config.FileSecureFlag)) == "1" then
+            secureFlagPersisted = true
+            if type(getgenv) == "function" then
+                getgenv().RAYFIELD_SECURE = true
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- 3. STATE
+-- ============================================================
+local State = {
+    unloaded         = false,
+    ready            = false,
+    restoringConfig  = false,
+    currentTheme     = Config.DefaultTheme,
+    currentLocale    = Config.DefaultLocale,
+    pageSize         = Config.DefaultPage,
+    remoteSpyEnabled = true,
+    secureFlagSaved  = secureFlagPersisted,
+
+    consoles         = { dev = nil, remote = nil, activity = nil, roblox = nil },
+
+    activeScripts    = {}, -- [id] = { entry, startedAt, cleanup }
+    trackedGuis      = {}, -- [guiInstance] = { source, scriptId }
+    hubGuis          = {},
+    connections      = {},
+
+    library          = {},
+    libraryPage      = 1,
+    likedScriptIds   = {},
+    securityCache    = {},
+
+    devFilterLevel   = "ALL", -- ALL | INFO | WARN | ERR | NET | PERF
+    devBuffer        = {},
+    remoteSpyBuffer  = {},
+    outputBuffer     = {},
+    activityBuffer   = {},
+
+    experienceInfo   = {
+        placeId = (typeof(game) == "table" or typeof(game) == "Instance") and game.PlaceId or 0,
+        gameId  = (typeof(game) == "table" or typeof(game) == "Instance") and game.GameId or 0,
+        name    = "",
+    },
+
+    search = {
+        rawQuery        = "",
+        query           = "",
+        correctedQuery  = "",
+        sourceId        = "all",
+        page            = 1,
+        totalPages      = 1,
+        mode            = "all", -- all | keyless | key
+        sortBy          = "views", -- views | likes | createdAt | updatedAt
+        order           = "desc",
+        strict          = false,
+        verifiedOnly    = false,
+        excludePatched  = false,
+        universalOnly   = false,
+        currentGameOnly = false,
+        isLoading       = false,
+        lastResults     = {},
+        lastStatuses    = {},
+        lastLatencies   = {},
+        requestToken    = 0,
+    },
+
+    executors = {
+        localName     = "Unknown",
+        list          = {},
+        usingFallback = true,
+        lastUpdatedAt = 0,
+    },
+
+    ui = {
+        window               = nil,
+        tabs                 = {},
+        search               = { slots = {} },
+        library              = { slots = {} },
+        progressBar          = nil,
+        progressStatusText   = nil,
+        refreshSearchResults = nil,
+        refreshLibrary       = nil,
+    },
+}
+
+-- ============================================================
+-- 4. UTILITIES
+-- ============================================================
+local function trim(s)
+    return (tostring(s or ""):match("^%s*(.-)%s*$")) or ""
+end
+
+local function isCallable(obj)
+    local t = type(obj)
+    if t == "function" then return true end
+    if t == "table" then
+        local mt = getmetatable(obj)
+        return mt ~= nil and type(mt.__call) == "function"
+    end
+    return false
+end
+
+local function safeCall(obj, method, ...)
+    if obj == nil or type(method) ~= "string" then return false end
+    local fn
+    pcall(function() fn = obj[method] end)
+    if not isCallable(fn) then return false end
+    local args = { ... }
+    local ok, res = pcall(function() return fn(obj, table.unpack(args)) end)
+    return ok and res
+end
+
+local function formatNumber(n)
+    n = tonumber(n) or 0
+    local sign = n < 0 and "-" or ""
+    local a = math.abs(n)
+    if a >= 1e9 then return string.format("%s%.1fB", sign, a / 1e9) end
+    if a >= 1e6 then return string.format("%s%.1fM", sign, a / 1e6) end
+    if a >= 1e3 then return string.format("%s%.1fK", sign, a / 1e3) end
+    return tostring(math.floor(n))
+end
+
+local function nowClock()
+    local ok, t = pcall(os.date, "%H:%M:%S")
+    return (ok and t) or "00:00:00"
+end
+
+local function urlEncode(s)
+    s = tostring(s or "")
+    if HttpService and type(HttpService.UrlEncode) == "function" then
+        local ok, e = pcall(function() return HttpService:UrlEncode(s) end)
+        if ok and type(e) == "string" then return e end
+    end
+    s = s:gsub("\n", "\r\n")
+    s = s:gsub("([^%w%-_%.~ ])", function(c) return string.format("%%%02X", string.byte(c)) end)
+    s = s:gsub(" ", "+")
+    return s
+end
+
+local function encodeJson(t)
+    if not HttpService then return nil end
+    local ok, s = pcall(function() return HttpService:JSONEncode(t) end)
+    return ok and s or nil
+end
+
+local function decodeJson(s)
+    if not HttpService or type(s) ~= "string" or #s == 0 then return nil end
+    local ok, t = pcall(function() return HttpService:JSONDecode(s) end)
+    return ok and t or nil
+end
+
+local function ensureFolder()
+    if type(makefolder) == "function" and type(isfolder) == "function" then
+        pcall(function()
+            if not isfolder(Config.CacheFolder) then makefolder(Config.CacheFolder) end
+        end)
+    end
+end
+
+local function writeFile(path, content)
+    if type(writefile) ~= "function" or type(content) ~= "string" then return false end
+    ensureFolder()
+    local ok = pcall(writefile, path, content)
+    return ok == true
+end
+
+local function readFile(path)
+    if type(readfile) ~= "function" then return nil end
+    if type(isfile) == "function" then
+        local ok, exists = pcall(isfile, path)
+        if not ok or not exists then return nil end
+    end
+    local ok, data = pcall(readfile, path)
+    return (ok and type(data) == "string") and data or nil
+end
+
+local function httpGet(url)
+    if type(url) ~= "string" or #trim(url) == 0 then return false, "Invalid URL" end
+
+    local okGetFn, httpGetFn = pcall(function() return game and game.HttpGet end)
+    if okGetFn and isCallable(httpGetFn) then
+        local ok, body = pcall(function() return httpGetFn(game, url) end)
+        if ok and type(body) == "string" and #body > 0 then return true, body end
+    end
+
+    if type(request) == "function" then
+        local ok, resp = pcall(function() return request({ Url = url, Method = "GET" }) end)
+        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 0 then
+            return true, resp.Body
+        end
+    end
+
+    if HttpService then
+        local ok, body = pcall(function() return HttpService:GetAsync(url) end)
+        if ok and type(body) == "string" and #body > 0 then return true, body end
+    end
+
+    return false, "No HTTP transport / empty response"
+end
+
+local function textDigest(str)
+    str = tostring(str or "")
+    local len = #str
+    local h1 = 2166136261
+    for i = 1, math.min(len, 4096) do
+        h1 = bit32.bxor(h1, string.byte(str, i))
+        h1 = (h1 * 16777619) % 4294967296
+    end
+    return string.format("%d:%u:%s", len, h1, str:sub(1, 24))
+end
+
+local function levenshtein(a, b)
+    a, b = string.lower(trim(a)), string.lower(trim(b))
+    local la, lb = #a, #b
+    if la == 0 then return lb end
+    if lb == 0 then return la end
+    local prev = {}
+    for j = 0, lb do prev[j] = j end
+    for i = 1, la do
+        local curr = { [0] = i }
+        local ca = a:sub(i, i)
+        for j = 1, lb do
+            local cost = (ca == b:sub(j, j)) and 0 or 1
+            curr[j] = math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+        end
+        prev = curr
+    end
+    return prev[lb]
+end
+
+local function isValidTheme(themeName)
+    for _, t in ipairs(Config.Themes) do
+        if t == themeName then return true end
+    end
+    return false
+end
+
+local function isValidLocale(localeName)
+    for _, l in ipairs(Config.Locales) do
+        if l == localeName then return true end
+    end
+    return false
+end
+
+-- ============================================================
+-- 5. CONSOLE SYSTEM & SEARCH PROGRESS BAR
+-- ============================================================
+local function pushTo(consoleKey, line)
+    local h = State.consoles[consoleKey]
+    if h then safeCall(h, "Append", tostring(line)) end
+end
+
+local function rebuildDevConsole()
+    local h = State.consoles.dev
+    if not h then return end
+    local lines = {}
+    for _, item in ipairs(State.devBuffer) do
+        if State.devFilterLevel == "ALL" or item.level == State.devFilterLevel then
+            table.insert(lines, item.line)
+        end
+    end
+    safeCall(h, "Set", table.concat(lines, "\n"))
+end
+
+local function pushDevLevel(level, msg)
+    level = string.upper(tostring(level or "INFO"))
+    local line = string.format("[%s] [%s] %s", nowClock(), level, tostring(msg))
+    table.insert(State.devBuffer, { level = level, line = line })
+    if #State.devBuffer > Config.MaxDevBuffer then
+        table.remove(State.devBuffer, 1)
+    end
+    if State.devFilterLevel == "ALL" or State.devFilterLevel == level then
+        pushTo("dev", line)
+    end
+    if level == "ERR" or level == "WARN" then
+        local aline = string.format("[%s] DEV/%s :: %s", nowClock(), level, tostring(msg))
+        table.insert(State.activityBuffer, aline)
+        if #State.activityBuffer > Config.MaxActivityBuffer then table.remove(State.activityBuffer, 1) end
+        pushTo("activity", aline)
+    end
+end
+
+local function pushActivity(msg)
+    local line = string.format("[%s] %s", nowClock(), tostring(msg))
+    table.insert(State.activityBuffer, line)
+    if #State.activityBuffer > Config.MaxActivityBuffer then table.remove(State.activityBuffer, 1) end
+    pushTo("activity", line)
+end
+
+local function pushRemote(msg)
+    if not State.remoteSpyEnabled or State.unloaded then return end
+    local line = string.format("[%s] %s", nowClock(), tostring(msg))
+    table.insert(State.remoteSpyBuffer, line)
+    if #State.remoteSpyBuffer > Config.MaxRemoteBuffer then table.remove(State.remoteSpyBuffer, 1) end
+    pushTo("remote", line)
+end
+
+local function notify(title, content, duration, icon)
+    if State.unloaded or not State.ui.window then return end
+    safeCall(State.ui.window, "Notify", {
+        title = tostring(title or "Notice"),
+        content = tostring(content or ""),
+        duration = tonumber(duration) or 4,
+        icon = icon,
+    })
+end
+
+local function toast(title, subtitle, duration, icon)
+    if State.unloaded or not State.ui.window then return end
+    safeCall(State.ui.window, "Toast", {
+        title = tostring(title or ""),
+        subtitle = subtitle and tostring(subtitle) or nil,
+        duration = tonumber(duration) or 2,
+        icon = icon,
+    })
+end
+
+local function setSearchProgress(visible, value, statusText, stepTag)
+    local bar = State.ui.progressBar
+    local txt = State.ui.progressStatusText
+    if not bar or not txt then return end
+    if visible then
+        local clamped = math.clamp(tonumber(value) or 0, 0, 100)
+        safeCall(bar, "Set", clamped)
+        local badge = stepTag and ("[" .. tostring(stepTag) .. "] ") or "[SEARCH] "
+        safeCall(txt, "SetTitle", badge .. tostring(statusText or "Inizializzazione..."))
+        safeCall(txt, "Set", string.format("Avanzamento: %d%% • %s", math.floor(clamped), tostring(statusText or "")))
+    else
+        safeCall(bar, "Set", 0)
+        safeCall(txt, "SetTitle", "")
+        safeCall(txt, "Set", "")
+    end
+end
+
+local function hookRobloxOutput()
+    if not LogService then return end
+    pcall(function()
+        local conn = LogService.MessageOut:Connect(function(message, msgType)
+            if State.unloaded then return end
+            local msgStr = tostring(message or "")
+            if string.find(msgStr, "[DM-Archive]", 1, true) then return end
+            local prefix = tostring(msgType or "Info")
+            local line = string.format("[%s] [%s] %s", nowClock(), prefix, msgStr)
+            table.insert(State.outputBuffer, line)
+            if #State.outputBuffer > Config.MaxOutputBuffer then table.remove(State.outputBuffer, 1) end
+            pushTo("roblox", line)
+        end)
+        table.insert(State.connections, conn)
+    end)
+end
+
+local function hookRemoteSpy()
+    pcall(function()
+        if type(hookmetamethod) ~= "function" then return end
+        local oldIndex
+        oldIndex = hookmetamethod(game, "__index", function(self, key)
+            if not State.unloaded and State.remoteSpyEnabled then
+                local calling = (type(checkcaller) == "function") and checkcaller()
+                if not calling and typeof(self) == "Instance" then
+                    local okName, className = pcall(function() return self.ClassName end)
+                    if okName and (className == "RemoteEvent" or className == "RemoteFunction" or className == "UnreliableRemoteEvent") then
+                        if key == "FireServer" or key == "InvokeServer" or key == "FireAllClients" then
+                            pushRemote(string.format("IDX %s :: %s (%s)", tostring(key), tostring(self.Name), tostring(self:GetFullName())))
+                        end
+                    end
+                end
+            end
+            return oldIndex(self, key)
+        end)
+
+        if type(getnamecallmethod) == "function" then
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                if not State.unloaded and State.remoteSpyEnabled then
+                    local calling = (type(checkcaller) == "function") and checkcaller()
+                    if not calling and typeof(self) == "Instance" then
+                        local method = getnamecallmethod()
+                        if method == "FireServer" or method == "InvokeServer" or method == "FireAllClients" then
+                            local okName, className = pcall(function() return self.ClassName end)
+                            if okName and (className == "RemoteEvent" or className == "RemoteFunction" or className == "UnreliableRemoteEvent") then
+                                local argc = select("#", ...)
+                                pushRemote(string.format("NC %s :: %s [args=%d] (%s)",
+                                    tostring(method), tostring(self.Name), argc, tostring(self:GetFullName())))
+                            end
+                        end
+                    end
+                end
+                return oldNamecall(self, ...)
+            end)
+        end
+        pushDevLevel("INFO", "Remote Spy hook attivo (__index + __namecall).")
+    end)
+end
+
+-- ============================================================
+-- 6. AUTO-CORREZIONE & NORMALIZZAZIONE LINGUA ORIGINALE ESPERIENZA
+-- ============================================================
+local CanonicalExperiences = {
+    "Blox Fruits",
+    "RIVALS",
+    "Adopt Me!",
+    "Brookhaven RP",
+    "Murder Mystery 2",
+    "Pet Simulator 99",
+    "Tower Defense Simulator",
+    "Anime Defenders",
+    "Fisch",
+    "BedWars",
+    "Doors",
+    "Arsenal",
+    "Bee Swarm Simulator",
+    "King Legacy",
+    "Da Hood",
+    "Blade Ball",
+    "Dress to Impress",
+    "Sol's RNG",
+    "A Universal Time",
+    "Project Slayers",
+    "Jujutsu Shenanigans",
+    "Strongest Battlegrounds",
+    "Evade",
+    "Natural Disaster Survival",
+}
+
+local TypoAliases = {
+    ["bloxfruit"] = "Blox Fruits",
+    ["blox fruits"] = "Blox Fruits",
+    ["bloxfrut"] = "Blox Fruits",
+    ["blx fruits"] = "Blox Fruits",
+    ["rival"] = "RIVALS",
+    ["rivals"] = "RIVALS",
+    ["adopt me"] = "Adopt Me!",
+    ["adoptme"] = "Adopt Me!",
+    ["brookhaven"] = "Brookhaven RP",
+    ["brookhaven rp"] = "Brookhaven RP",
+    ["mm2"] = "Murder Mystery 2",
+    ["murder mistery 2"] = "Murder Mystery 2",
+    ["murder mystery"] = "Murder Mystery 2",
+    ["ps99"] = "Pet Simulator 99",
+    ["pet sim 99"] = "Pet Simulator 99",
+    ["pet simulator"] = "Pet Simulator 99",
+    ["tds"] = "Tower Defense Simulator",
+    ["fisch"] = "Fisch",
+    ["fish"] = "Fisch",
+    ["bedwars"] = "BedWars",
+    ["bed wars"] = "BedWars",
+    ["doors"] = "Doors",
+    ["arsenal"] = "Arsenal",
+    ["bee swarm"] = "Bee Swarm Simulator",
+    ["king legacy"] = "King Legacy",
+    ["da hood"] = "Da Hood",
+    ["dahood"] = "Da Hood",
+    ["blade ball"] = "Blade Ball",
+    ["dti"] = "Dress to Impress",
+    ["dress to impress"] = "Dress to Impress",
+    ["sols rng"] = "Sol's RNG",
+    ["sol's rng"] = "Sol's RNG",
+    ["aut"] = "A Universal Time",
+    ["jjs"] = "Jujutsu Shenanigans",
+    ["tsb"] = "Strongest Battlegrounds",
+}
+
+local function resolveCurrentExperienceName()
+    if State.experienceInfo.name ~= "" then
+        return State.experienceInfo.name
+    end
+    local placeId = tonumber(game.PlaceId) or 0
+    if placeId > 0 and MarketplaceService then
+        local ok, info = pcall(function()
+            return MarketplaceService:GetProductInfo(placeId, Enum.InfoType.Asset)
+        end)
+        if ok and type(info) == "table" and type(info.Name) == "string" and #trim(info.Name) > 0 then
+            State.experienceInfo.name = trim(info.Name)
+            return State.experienceInfo.name
+        end
+    end
+    return ""
+end
+
+local function resolveCanonicalExperienceQuery(rawQuery)
+    local q = trim(rawQuery)
+    if #q == 0 then
+        return "", ""
+    end
+
+    local lower = string.lower(q)
+
+    if TypoAliases[lower] then
+        return TypoAliases[lower], "alias"
+    end
+
+    for _, exp in ipairs(CanonicalExperiences) do
+        if string.lower(exp) == lower then
+            return exp, "exact"
+        end
+    end
+
+    local bestMatch = nil
+    local bestDist = math.huge
+    for _, exp in ipairs(CanonicalExperiences) do
+        local expLow = string.lower(exp)
+        local dist = levenshtein(lower, expLow)
+        local threshold = math.max(2, math.floor(#expLow * 0.35))
+        if dist <= threshold and dist < bestDist then
+            bestDist = dist
+            bestMatch = exp
+        end
+    end
+    if bestMatch then
+        return bestMatch, "fuzzy:" .. tostring(bestDist)
+    end
+
+    local currExp = resolveCurrentExperienceName()
+    if #currExp > 0 then
+        local distCurr = levenshtein(lower, string.lower(currExp))
+        if distCurr <= math.max(2, math.floor(#currExp * 0.35)) then
+            return currExp, "current-exp"
+        end
+    end
+
+    local cleaned = q:gsub("%s+", " ")
+    cleaned = cleaned:gsub("(%a)([%w']*)", function(first, rest)
+        if first == string.upper(first) and #rest > 0 and rest == string.upper(rest) then
+            return first .. rest
+        end
+        return string.upper(first) .. string.lower(rest)
+    end)
+
+    return cleaned, "normalized"
+end
+
+-- ============================================================
+-- 7. SECURITY SCANNER
+-- ============================================================
+local function extractUrls(code)
+    local out, seen = {}, {}
+    for u in string.gmatch(tostring(code or ""), "https?://[%w%-_%._~:/%?#%[%]@!$&'%(%)%*%+,;=%%]+") do
+        if not seen[u] then seen[u] = true; table.insert(out, u) end
+    end
+    return out
+end
+
+-- Scanner carattere per carattere per blocchi --[=...[ ... ]=...] e commenti --...
+local function stripComments(text)
+    text = tostring(text or "")
+    local out = {}
+    local i = 1
+    local len = #text
+
+    while i <= len do
+        if text:sub(i, i + 1) == "--" then
+            -- Controlla blocco multilinea --[=*[
+            local eqStart = i + 2
+            local eqCount = 0
+            while eqStart + eqCount <= len and text:sub(eqStart + eqCount, eqStart + eqCount) == "=" do
+                eqCount = eqCount + 1
+            end
+            if eqStart + eqCount <= len and text:sub(eqStart + eqCount, eqStart + eqCount) == "[" then
+                local closeSeq = "]" .. string.rep("=", eqCount) .. "]"
+                local closePos = string.find(text, closeSeq, eqStart + eqCount + 1, true)
+                if closePos then
+                    i = closePos + #closeSeq
+                else
+                    break
+                end
+            else
+                -- Commento su singola riga fino a \n o fine testo
+                local nlPos = string.find(text, "\n", i + 2, true)
+                if nlPos then
+                    i = nlPos
+                else
+                    break
+                end
+            end
+        else
+            table.insert(out, text:sub(i, i))
+            i = i + 1
+        end
+    end
+
+    return table.concat(out)
+end
+
+local function inspectSecurity(code, id)
+    id = tostring(id or "anon")
+    local text = tostring(code or "")
+    local digest = textDigest(text)
+    local cached = State.securityCache[id]
+    if cached and cached.digest == digest then
+        return cached.result
+    end
+
+    local codeNoComments = stripComments(text)
+    local low = string.lower(codeNoComments)
+    local flags = {}
+    local level = "LOW"
+
+    local high = {
+        { "discord%.com/api/webhooks", "Discord Webhook" },
+        { "%f[%w]delfile%s*%(", "File Deletion" },
+        { "%f[%w]delfolder%s*%(", "Folder Deletion" },
+        { "%f[%w]promptpurchase%s*%(", "Marketplace Prompt" },
+        { "%f[%w]sendasync%s*%(", "SendAsync" },
+    }
+    local med = {
+        { "%f[%w]writefile%s*%(", "File Write" },
+        { "%f[%w]appendfile%s*%(", "File Append" },
+        { "%f[%w]http_request%s*%(", "Raw HTTP" },
+        { "syn%.request%s*%(", "Syn HTTP" },
+        { "%f[%w]request%s*%(", "Executor request()" },
+        { "%f[%w]hookmetamethod%s*%(", "Metamethod Hook" },
+        { "%f[%w]hookfunction%s*%(", "Function Hook" },
+        { "%f[%w]getrawmetatable%s*%(", "Raw Metatable" },
+        { "%f[%w]setreadonly%s*%(", "Readonly Bypass" },
+        { ":%s*fireserver%s*%(", "FireServer" },
+        { ":%s*invokeserver%s*%(", "InvokeServer" },
+        { "%f[%w]setclipboard%s*%(", "Clipboard" },
+        { "%f[%w]teleportservice%f[^%w]", "TeleportService" },
+    }
+    local obf = {
+        { "%f[%w]getfenv%s*%(", "Environment Access (getfenv)" },
+        { "%f[%w]setfenv%s*%(", "Environment Mutation (setfenv)" },
+        { "string%.char%s*%(", "Char Code Construction" },
+        { "loadstring%s*%(.-%.%.%.", "Dynamic Concat Loadstring" },
+    }
+
+    for _, r in ipairs(high) do
+        if string.find(low, r[1]) then
+            table.insert(flags, "HIGH: " .. r[2])
+            level = "HIGH"
+        end
+    end
+    for _, r in ipairs(med) do
+        if string.find(low, r[1]) then
+            table.insert(flags, "MED: " .. r[2])
+            if level == "LOW" then level = "MEDIUM" end
+        end
+    end
+    for _, r in ipairs(obf) do
+        if string.find(low, r[1]) then
+            table.insert(flags, "OBF: " .. r[2])
+            if level == "LOW" then level = "MEDIUM" end
+        end
+    end
+
+    local urls = extractUrls(codeNoComments)
+    if #urls > 0 and string.find(low, "loadstring", 1, true) then
+        table.insert(flags, "LOADER: Remote HttpGet (" .. #urls .. ")")
+    end
+
+    local result = { level = level, flags = flags, remoteUrls = urls }
+    State.securityCache[id] = { digest = digest, result = result }
+    return result
+end
+
+-- ============================================================
+-- 8. DISTRIBUTORI / FONTI — FILTRI CENTRALIZZATI & PAGINAZIONE
+-- ============================================================
+local function getEntryBaseLikes(entry)
+    if type(entry) ~= "table" then return 0 end
+    local base = tonumber(entry.baseLikes)
+    if base ~= nil then
+        return base
+    end
+    local fallbackBase = tonumber(entry.likes) or 0
+    entry.baseLikes = fallbackBase
+    return fallbackBase
+end
+
+local function getEntryLikes(entry)
+    if type(entry) ~= "table" then return 0 end
+    local id = tostring(entry.id or entry.title or "")
+    local base = getEntryBaseLikes(entry)
+    local liked = State.likedScriptIds[id] == true
+    return base + (liked and 1 or 0)
+end
+
+local function sanitizeForStorage(entry)
+    if type(entry) ~= "table" then return nil end
+    local baseLikes = getEntryBaseLikes(entry)
+    return {
+        id = tostring(entry.id or ""),
+        sourceId = tostring(entry.sourceId or ""),
+        title = tostring(entry.title or "Untitled"),
+        game = tostring(entry.game or "Universal"),
+        keyRequired = entry.keyRequired == true,
+        isPatched = entry.isPatched == true,
+        verified = entry.verified == true,
+        views = tonumber(entry.views) or 0,
+        baseLikes = baseLikes,
+        createdAt = tostring(entry.createdAt or ""),
+        updatedAt = tostring(entry.updatedAt or ""),
+        url = tostring(entry.url or ""),
+        loadstring = tostring(entry.loadstring or ""),
+        isUniversal = entry.isUniversal == true,
+    }
+end
+
+local function sanitizeListForStorage(list)
+    local out = {}
+    for _, item in ipairs(list or {}) do
+        local clean = sanitizeForStorage(item)
+        if clean then table.insert(out, clean) end
+    end
+    return out
+end
+
+local function normalizeScript(raw, sourceId)
+    if type(raw) ~= "table" then return nil end
+    local title = tostring(raw.title or raw.name or "Untitled")
+    local gameInfo = raw.game
+    local gameName = "Universal"
+    if type(gameInfo) == "table" then
+        gameName = tostring(gameInfo.name or gameInfo.title or "Universal")
+    elseif type(gameInfo) == "string" and #trim(gameInfo) > 0 then
+        gameName = trim(gameInfo)
+    end
+
+    local keyReq = false
+    if type(raw.keyRequired) == "boolean" then
+        keyReq = raw.keyRequired
+    elseif raw.key ~= nil then
+        keyReq = (raw.key == true or raw.key == 1 or tostring(raw.key) == "true")
+    end
+
+    local patched = (raw.isPatched == true or raw.patched == 1 or raw.patched == true)
+    local id = tostring(raw._id or raw.id or raw.slug or (sourceId .. ":" .. title))
+    local baseLikes = tonumber(raw.baseLikes or raw.likeCount or raw.likes or raw.upvotes or 0) or 0
+
+    return {
+        id = id,
+        sourceId = sourceId,
+        title = title,
+        game = gameName,
+        keyRequired = keyReq,
+        isPatched = patched,
+        verified = (raw.verified == true or raw.isVerified == true),
+        views = tonumber(raw.views or raw.viewCount or raw.viewsCount or 0) or 0,
+        baseLikes = baseLikes,
+        createdAt = tostring(raw.createdAt or ""),
+        updatedAt = tostring(raw.updatedAt or ""),
+        url = tostring(raw.url or ""),
+        loadstring = tostring(raw.script or raw.loadstring or ""),
+        isUniversal = (raw.isUniversal == true) or (string.lower(gameName) == "universal"),
+    }
+end
+
+local function normalizeFilterParams(rawFilters)
+    local f = rawFilters or {}
+    local mode = f.mode
+    if mode ~= "keyless" and mode ~= "key" then mode = "all" end
+
+    local sortBy = f.sortBy
+    if sortBy ~= "likes" and sortBy ~= "createdAt" and sortBy ~= "updatedAt" and sortBy ~= "views" then
+        sortBy = "views"
+    end
+
+    local order = (f.order == "asc") and "asc" or "desc"
+    local page = math.max(1, math.floor(tonumber(f.page) or 1))
+    local pageSize = math.clamp(math.floor(tonumber(f.pageSize) or State.pageSize or Config.DefaultPage), Config.MinPageSize, Config.MaxPageSize)
+
+    return {
+        query = trim(f.query or ""),
+        sourceId = (type(f.sourceId) == "string" and #trim(f.sourceId) > 0) and trim(f.sourceId) or "all",
+        page = page,
+        pageSize = pageSize,
+        mode = mode,
+        sortBy = sortBy,
+        order = order,
+        strict = f.strict == true,
+        verifiedOnly = f.verifiedOnly == true,
+        excludePatched = f.excludePatched == true,
+        universalOnly = f.universalOnly == true,
+        currentGameOnly = f.currentGameOnly == true,
+    }
+end
+
+local function appendScriptBloxFilterParams(baseUrl, filters)
+    local url = baseUrl
+    if filters.mode == "keyless" then url = url .. "&key=0" end
+    if filters.mode == "key" then url = url .. "&key=1" end
+    if filters.verifiedOnly then url = url .. "&verified=1" end
+    if filters.excludePatched then url = url .. "&patched=0" end
+    if filters.universalOnly then url = url .. "&universal=1" end
+    return url
+end
+
+local function matchFilters(item, query, filters)
+    if type(item) ~= "table" then return false end
+    local q = string.lower(trim(query))
+    if #q > 0 then
+        local t = string.lower(tostring(item.title or ""))
+        local g = string.lower(tostring(item.game or ""))
+        local matchText = (string.find(t, q, 1, true) ~= nil) or (string.find(g, q, 1, true) ~= nil)
+        if not matchText then return false end
+    end
+    if filters then
+        if filters.mode == "keyless" and item.keyRequired then return false end
+        if filters.mode == "key" and not item.keyRequired then return false end
+        if filters.verifiedOnly and not item.verified then return false end
+        if filters.excludePatched and item.isPatched then return false end
+        if filters.universalOnly and not item.isUniversal then return false end
+        if filters.currentGameOnly then
+            local expName = resolveCurrentExperienceName()
+            if #expName > 0 then
+                local gLow = string.lower(tostring(item.game or ""))
+                local eLow = string.lower(expName)
+                if not string.find(gLow, eLow, 1, true) and not item.isUniversal then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+local function matchLocal(list, query, filters)
+    local out = {}
+    for _, item in ipairs(list or {}) do
+        if matchFilters(item, query, filters) then
+            table.insert(out, item)
+        end
+    end
+    return out
+end
+
+local FallbackDataset = {
+    { id = "fb-001", title = "Universal Movement Suite", game = "Universal", isUniversal = true,
+      keyRequired = false, verified = true, views = 1840200, baseLikes = 94200,
+      createdAt = "2026-10-14", updatedAt = "2026-11-20",
+      url = "https://scriptblox.com/script/Universal-Movement-Suite",
+      script = 'local cam = workspace.CurrentCamera; if cam then cam.FieldOfView = 90 end' },
+    { id = "fb-002", title = "Blox Fruits Raid Helper", game = "Blox Fruits",
+      keyRequired = false, verified = true, views = 4210500, baseLikes = 215800,
+      createdAt = "2026-11-02", updatedAt = "2026-11-22",
+      url = "https://scriptblox.com/script/blox-fruits-raid-helper",
+      script = 'return { status = "offline-fallback" }' },
+    { id = "fb-003", title = "RIVALS Aim Telemetry", game = "RIVALS",
+      keyRequired = true, verified = true, views = 982400, baseLikes = 51300,
+      createdAt = "2026-11-18", updatedAt = "2026-11-25",
+      url = "https://scriptblox.com/script/RIVALS-Aim-Telemetry",
+      script = 'return { status = "offline-fallback" }' },
+    { id = "fb-004", title = "Murder Mystery 2 Auto Coin", game = "Murder Mystery 2",
+      keyRequired = false, verified = true, views = 1290000, baseLikes = 68400,
+      createdAt = "2026-11-10", updatedAt = "2026-11-26",
+      url = "https://rscripts.net/script/mm2-coin",
+      script = 'return { game = "Murder Mystery 2" }' },
+    { id = "fb-005", title = "Fisch Auto Cast & Reel", game = "Fisch",
+      keyRequired = false, verified = true, views = 2350000, baseLikes = 112000,
+      createdAt = "2026-11-15", updatedAt = "2026-11-29",
+      url = "https://scriptblox.com/script/fisch-auto-cast",
+      script = 'return { game = "Fisch" }' },
+}
+
+-- 12 Fonti / Distributori
+local SourceAdapters = {
+    {
+        id = "scriptblox_search",
+        label = "ScriptBlox Search",
+        paginated = true,
+        searchBarTemplate = "https://scriptblox.com/api/script/search?q=%s&page=%d&max=%d&strict=%s",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            local qq = trim(q)
+            local url
+            if #qq > 0 then
+                url = string.format("https://scriptblox.com/api/script/search?q=%s&page=%d&max=%d&strict=%s",
+                    urlEncode(qq), page, f.pageSize, f.strict and "true" or "false")
+            else
+                url = string.format("https://scriptblox.com/api/script/fetch?page=%d&max=%d&sortBy=%s",
+                    page, f.pageSize, f.sortBy)
+            end
+            url = appendScriptBloxFilterParams(url, f)
+
+            local ok, body = httpGet(url)
+            if not ok then
+                local cached = decodeJson(readFile(Config.FileCacheSBX))
+                if type(cached) == "table" and #cached > 0 then
+                    local normCached = {}
+                    for _, r in ipairs(cached) do
+                        local n = normalizeScript(r, "scriptblox_search")
+                        if n then table.insert(normCached, n) end
+                    end
+                    return { results = matchLocal(normCached, q, f), totalPages = 1, status = "cache" }
+                end
+                return { results = {}, totalPages = 1, status = "offline", error = tostring(body) }
+            end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" or type(dec.result) ~= "table" then
+                return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" }
+            end
+            local out = {}
+            for _, r in ipairs(dec.result.scripts or {}) do
+                local n = normalizeScript(r, "scriptblox_search")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            if #out > 0 then
+                writeFile(Config.FileCacheSBX, encodeJson(sanitizeListForStorage(out)) or "[]")
+            end
+            return { results = out, totalPages = math.max(1, tonumber(dec.result.totalPages) or 1), status = "live" }
+        end,
+    },
+    {
+        id = "scriptblox_trending",
+        label = "ScriptBlox Trending",
+        paginated = true,
+        searchBarTemplate = "https://scriptblox.com/api/script/fetch?page=%d&max=%d&sortBy=views&order=desc",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            local baseUrl = string.format("https://scriptblox.com/api/script/fetch?page=%d&max=%d&sortBy=views&order=desc", page, f.pageSize)
+            local url = appendScriptBloxFilterParams(baseUrl, f)
+            local ok, body = httpGet(url)
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" or type(dec.result) ~= "table" then
+                return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" }
+            end
+            local out = {}
+            for _, r in ipairs(dec.result.scripts or {}) do
+                local n = normalizeScript(r, "scriptblox_trending")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = math.max(1, tonumber(dec.result.totalPages) or 1), status = "live" }
+        end,
+    },
+    {
+        id = "rscripts_search",
+        label = "RScripts Search",
+        paginated = true,
+        searchBarTemplate = "https://rscripts.net/api/v2/scripts?search=%s&page=%d",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            local url = string.format("https://rscripts.net/api/v2/scripts?search=%s&page=%d", urlEncode(trim(q)), page)
+            local ok, body = httpGet(url)
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" or type(dec.scripts) ~= "table" then
+                return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" }
+            end
+            local out = {}
+            for _, r in ipairs(dec.scripts) do
+                local n = normalizeScript(r, "rscripts_search")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = math.max(1, tonumber(dec.pages) or 1), status = "live" }
+        end,
+    },
+    {
+        id = "rbxscripts_search",
+        label = "RbxScripts Search",
+        paginated = true,
+        searchBarTemplate = "https://rbxscripts.net/api/scripts?q=%s&page=%d",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            local url = string.format("https://rbxscripts.net/api/scripts?q=%s&page=%d", urlEncode(trim(q)), page)
+            local ok, body = httpGet(url)
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" then return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" } end
+            local list = dec.scripts or dec.results or {}
+            local out = {}
+            for _, r in ipairs(list) do
+                local n = normalizeScript(r, "rbxscripts_search")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = math.max(1, tonumber(dec.pages) or 1), status = "live" }
+        end,
+    },
+    {
+        id = "weao_feed",
+        label = "WEAO Exploits Feed",
+        paginated = false,
+        searchBarTemplate = "https://weao.xyz/api/status/exploits",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then
+                return { results = {}, totalPages = 1, status = "skipped-page" }
+            end
+            local ok, body = httpGet("https://weao.xyz/api/status/exploits")
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" then return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" } end
+            local out = {}
+            for i, item in ipairs(dec) do
+                if type(item) == "table" then
+                    local n = normalizeScript({
+                        id = "weao-" .. i,
+                        title = tostring(item.title or item.name or "WEAO Entry"),
+                        game = "Universal",
+                        isUniversal = true,
+                        keyRequired = false,
+                        verified = true,
+                        views = 0,
+                        baseLikes = 0,
+                        url = "https://weao.xyz/",
+                        script = 'return { info = "WEAO informational entry" }',
+                    }, "weao_feed")
+                    if n and matchFilters(n, q, f) then
+                        table.insert(out, n)
+                    end
+                end
+            end
+            return { results = out, totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "github_ro_exec",
+        label = "GitHub Ro-Exec Catalog",
+        paginated = false,
+        searchBarTemplate = "https://raw.githubusercontent.com/ro-exec/script-hub/main/catalog.json",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local ok, body = httpGet("https://raw.githubusercontent.com/ro-exec/script-hub/main/catalog.json")
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" then return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" } end
+            local out = {}
+            for _, r in ipairs(dec) do
+                local n = normalizeScript(r, "github_ro_exec")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "github_lua_hubs",
+        label = "GitHub Lua Hubs Index",
+        paginated = false,
+        searchBarTemplate = "https://raw.githubusercontent.com/Roblox-Script-Hubs/Scripts/main/list.json",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local ok, body = httpGet("https://raw.githubusercontent.com/Roblox-Script-Hubs/Scripts/main/list.json")
+            if not ok then return { results = {}, totalPages = 1, status = "offline", error = tostring(body) } end
+            local dec = decodeJson(body)
+            if type(dec) ~= "table" then return { results = {}, totalPages = 1, status = "offline", error = "Invalid JSON" } end
+            local out = {}
+            for _, r in ipairs(dec) do
+                local n = normalizeScript(r, "github_lua_hubs")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "github_universal",
+        label = "GitHub Universal Scripts",
+        paginated = false,
+        searchBarTemplate = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local item = normalizeScript({
+                id = "iy-universal",
+                title = "Infinite Yield FE (Universal)",
+                game = "Universal",
+                isUniversal = true,
+                keyRequired = false,
+                verified = true,
+                views = 9500000,
+                baseLikes = 410000,
+                url = "https://github.com/EdgeIY/infiniteyield",
+                script = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()',
+            }, "github_universal")
+            return { results = matchLocal({ item }, q, f), totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "github_dex_tools",
+        label = "GitHub Explorer & Spy Tools",
+        paginated = false,
+        searchBarTemplate = "https://raw.githubusercontent.com/AZYsGithub/DexPlusPlus/main/out.lua",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local item = normalizeScript({
+                id = "dex-plus-plus",
+                title = "Dex Explorer++ (Universal)",
+                game = "Universal",
+                isUniversal = true,
+                keyRequired = false,
+                verified = true,
+                views = 5100000,
+                baseLikes = 230000,
+                url = "https://github.com/AZYsGithub/DexPlusPlus",
+                script = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/AZYsGithub/DexPlusPlus/main/out.lua"))()',
+            }, "github_dex_tools")
+            return { results = matchLocal({ item }, q, f), totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "github_hydro_remote",
+        label = "GitHub Remote Spy Tools",
+        paginated = false,
+        searchBarTemplate = "https://raw.githubusercontent.com/exxtremestuffs/SimpleSpySource/master/SimpleSpy.lua",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local item = normalizeScript({
+                id = "simple-spy-v3",
+                title = "SimpleSpy Remote Logger (Universal)",
+                game = "Universal",
+                isUniversal = true,
+                keyRequired = false,
+                verified = true,
+                views = 6800000,
+                baseLikes = 315000,
+                url = "https://github.com/exxtremestuffs/SimpleSpySource",
+                script = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/exxtremestuffs/SimpleSpySource/master/SimpleSpy.lua"))()',
+            }, "github_hydro_remote")
+            return { results = matchLocal({ item }, q, f), totalPages = 1, status = "live" }
+        end,
+    },
+    {
+        id = "local_custom_cache",
+        label = "Cache Locale / Archivio JSON",
+        paginated = false,
+        searchBarTemplate = "local://DM_Archive_Cache/cache_any.json",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local cached = decodeJson(readFile(Config.FileCacheAny))
+            if type(cached) ~= "table" or #cached == 0 then
+                return { results = {}, totalPages = 1, status = "cache" }
+            end
+            local out = {}
+            for _, r in ipairs(cached) do
+                local n = normalizeScript(r, "local_custom_cache")
+                if n and matchFilters(n, q, f) then
+                    table.insert(out, n)
+                end
+            end
+            return { results = out, totalPages = 1, status = "cache" }
+        end,
+    },
+    {
+        id = "offline_dataset",
+        label = "Dataset Offline Integrato",
+        paginated = false,
+        searchBarTemplate = "local://FallbackDataset",
+        fetch = function(q, page, rawFilters)
+            local f = normalizeFilterParams(rawFilters)
+            if page > 1 then return { results = {}, totalPages = 1, status = "skipped-page" } end
+            local items = {}
+            for _, item in ipairs(FallbackDataset) do
+                local n = normalizeScript(item, "offline_dataset")
+                if n then table.insert(items, n) end
+            end
+            return { results = matchLocal(items, q, f), totalPages = 1, status = "fallback" }
+        end,
+    },
+}
+
+local function getAdapterById(id)
+    for _, a in ipairs(SourceAdapters) do
+        if a.id == id then return a end
+    end
+    return nil
+end
+
+-- ============================================================
+-- 9. AGGREGATOR CON SNAPSHOT & RACCOLTA PER INDICE
+-- ============================================================
+local searchDebounceThread = nil
+
+local function cloneSearchSnapshot(src)
+    local s = src or State.search or {}
+    return {
+        query = trim(s.rawQuery or s.query or ""),
+        sourceId = s.sourceId or "all",
+        page = tonumber(s.page) or 1,
+        pageSize = tonumber(s.pageSize) or State.pageSize,
+        mode = s.mode or "all",
+        sortBy = s.sortBy or "views",
+        order = s.order or "desc",
+        strict = s.strict == true,
+        verifiedOnly = s.verifiedOnly == true,
+        excludePatched = s.excludePatched == true,
+        universalOnly = s.universalOnly == true,
+        currentGameOnly = s.currentGameOnly == true,
+    }
+end
+
+local function runSearch(filters, bypassDebounce)
+    if State.unloaded then return end
+
+    local snap = cloneSearchSnapshot(filters)
+
+    if not bypassDebounce then
+        if searchDebounceThread then
+            pcall(task.cancel, searchDebounceThread)
+        end
+        searchDebounceThread = task.delay(0.22, function()
+            searchDebounceThread = nil
+            runSearch(snap, true)
+        end)
+        return
+    end
+
+    local token = State.search.requestToken + 1
+    State.search.requestToken = token
+    State.search.isLoading = true
+
+    local norm = normalizeFilterParams(snap)
+    local rawQ = norm.query
+    local correctedQ, fixReason = resolveCanonicalExperienceQuery(rawQ)
+    State.search.rawQuery = rawQ
+    State.search.correctedQuery = correctedQ
+    State.search.query = correctedQ
+    State.search.page = norm.page
+
+    if #rawQ > 0 and correctedQ ~= rawQ then
+        pushDevLevel("INFO", string.format("Auto-correzione query: '%s' -> '%s' (%s)", rawQ, correctedQ, fixReason))
+    end
+
+    setSearchProgress(true, 8, "Preparazione query: " .. (correctedQ ~= "" and correctedQ or "[Tutti gli script]"), "INIT")
+
+    local targets = {}
+    if norm.sourceId and norm.sourceId ~= "all" then
+        local a = getAdapterById(norm.sourceId)
+        if a then table.insert(targets, a) end
+    else
+        for _, a in ipairs(SourceAdapters) do
+            table.insert(targets, a)
+        end
+    end
+
+    local totalTargets = math.max(1, #targets)
+    local resultsByIdx = {}
+    local statusesByIdx = {}
+    local latenciesByIdx = {}
+    local pagesByIdx = {}
+    local finishedCount = 0
+
+    local function syncStep(msg, pct)
+        if State.search.requestToken ~= token or State.unloaded then return end
+        setSearchProgress(true, pct, msg, string.format("%d/%d", finishedCount, #targets))
+    end
+
+    syncStep("Avvio interrogazione sui distributori selezionati...", 15)
+
+    for idx, adapter in ipairs(targets) do
+        task.spawn(function()
+            if State.search.requestToken ~= token or State.unloaded then return end
+            local t0 = os.clock()
+            local queryPayload = {
+                query = correctedQ,
+                page = norm.page,
+                pageSize = norm.pageSize,
+                mode = norm.mode,
+                sortBy = norm.sortBy,
+                order = norm.order,
+                strict = norm.strict,
+                verifiedOnly = norm.verifiedOnly,
+                excludePatched = norm.excludePatched,
+                universalOnly = norm.universalOnly,
+                currentGameOnly = norm.currentGameOnly,
+            }
+
+            local ok, result = pcall(adapter.fetch, correctedQ, norm.page, queryPayload)
+            local elapsedMs = math.floor((os.clock() - t0) * 1000)
+
+            if State.search.requestToken ~= token or State.unloaded then return end
+
+            latenciesByIdx[idx] = elapsedMs
+            if ok and type(result) == "table" then
+                statusesByIdx[idx] = result.status or "offline"
+                resultsByIdx[idx] = result.results or {}
+                pagesByIdx[idx] = math.max(1, tonumber(result.totalPages) or 1)
+                finishedCount = finishedCount + 1
+                local countRes = #resultsByIdx[idx]
+                pushDevLevel("NET", string.format("%s -> %s (%d item, %dms)", adapter.label, statusesByIdx[idx], countRes, elapsedMs))
+                syncStep(string.format("%s: %s (%d trovati • %dms)", adapter.label, statusesByIdx[idx], countRes, elapsedMs),
+                    15 + (finishedCount / totalTargets) * 70)
+            else
+                statusesByIdx[idx] = "offline"
+                resultsByIdx[idx] = {}
+                pagesByIdx[idx] = 1
+                finishedCount = finishedCount + 1
+                pushDevLevel("ERR", string.format("%s crash/errore (%dms): %s", adapter.label, elapsedMs, tostring(result)))
+                syncStep(string.format("%s: errore di rete (%dms)", adapter.label, elapsedMs),
+                    15 + (finishedCount / totalTargets) * 70)
+            end
+        end)
+    end
+
+    while finishedCount < #targets do
+        if State.search.requestToken ~= token or State.unloaded then return end
+        task.wait(0.05)
+    end
+
+    if State.search.requestToken ~= token or State.unloaded then return end
+
+    syncStep("Ordinamento e deduplicazione risultati...", 92)
+
+    local agg = {}
+    local statuses = {}
+    local latencies = {}
+    local combinedTotalPages = 1
+
+    for idx, adapter in ipairs(targets) do
+        statuses[adapter.id] = statusesByIdx[idx] or "offline"
+        latencies[adapter.id] = latenciesByIdx[idx]
+        if adapter.paginated ~= false or norm.page == 1 then
+            combinedTotalPages = math.max(combinedTotalPages, pagesByIdx[idx] or 1)
+        end
+        for _, item in ipairs(resultsByIdx[idx] or {}) do
+            table.insert(agg, item)
+        end
+    end
+
+    local deduped, seenKeys = {}, {}
+    for _, item in ipairs(agg) do
+        local key = tostring(item.sourceId or "") .. "::" .. tostring(item.id or "")
+        if not seenKeys[key] then
+            seenKeys[key] = true
+            table.insert(deduped, item)
+        end
+    end
+
+    local field = norm.sortBy
+    table.sort(deduped, function(a, b)
+        local av, bv
+        if field == "views" then
+            av, bv = tonumber(a.views) or 0, tonumber(b.views) or 0
+        elseif field == "likes" then
+            av, bv = getEntryLikes(a), getEntryLikes(b)
+        elseif field == "createdAt" then
+            av, bv = tostring(a.createdAt or ""), tostring(b.createdAt or "")
+        else
+            av, bv = tostring(a.updatedAt or ""), tostring(b.updatedAt or "")
+        end
+        if norm.order == "asc" then return av < bv end
+        return av > bv
+    end)
+
+    if #deduped > 0 then
+        writeFile(Config.FileCacheAny, encodeJson(sanitizeListForStorage(deduped)) or "[]")
+    end
+
+    State.search.lastResults = deduped
+    State.search.lastStatuses = statuses
+    State.search.lastLatencies = latencies
+    State.search.totalPages = combinedTotalPages
+    State.search.page = math.clamp(State.search.page, 1, combinedTotalPages)
+    State.search.isLoading = false
+
+    local liveCount = 0
+    for _, st in pairs(statuses) do
+        if st == "live" then liveCount = liveCount + 1 end
+    end
+
+    pushActivity(string.format("SEARCH DONE :: q='%s' (%s) -> %d risultati [live %d/%d]",
+        correctedQ, rawQ, #deduped, liveCount, #targets))
+
+    if State.ui.refreshSearchResults then
+        State.ui.refreshSearchResults()
+    end
+    setSearchProgress(false, 0, "", nil)
+end
+
+-- ============================================================
+-- 10. SCRIPT LIFECYCLE
+-- ============================================================
+local function getGuiContainers()
+    local out, seen = {}, {}
+    local function add(o)
+        if typeof(o) == "Instance" and not seen[o] then
+            seen[o] = true; table.insert(out, o)
+        end
+    end
+    if type(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok and typeof(h) == "Instance" then add(h) end
+    end
+    add(CoreGui)
+    if LocalPlayer then
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if pg then add(pg) end
+    end
+    return out
+end
+
+local function closeScriptGuis(scriptId)
+    local closed = 0
+    for gui, info in pairs(State.trackedGuis) do
+        if info.scriptId == scriptId then
+            pcall(function()
+                if typeof(gui) == "Instance" and gui.Parent then
+                    gui:Destroy()
+                    closed = closed + 1
+                end
+            end)
+            State.trackedGuis[gui] = nil
+        end
+    end
+    return closed
+end
+
+local function stopScript(id, silent)
+    if State.unloaded then return end
+    id = tostring(id or "")
+    local rec = State.activeScripts[id]
+    State.activeScripts[id] = nil
+    if rec and type(rec.cleanup) == "function" then
+        pcall(rec.cleanup)
+    end
+    local closed = closeScriptGuis(id)
+    pushActivity(string.format("STOP '%s' (closed %d GUI)", id, closed))
+    if not silent then
+        toast("Stopped", rec and rec.entry and rec.entry.title or id, 2)
+    end
+    if State.ui.refreshSearchResults then State.ui.refreshSearchResults() end
+    if State.ui.refreshLibrary then State.ui.refreshLibrary() end
+end
+
+local function executeScript(entry, opts)
+    if State.unloaded or not entry then return end
+    opts = opts or {}
+    if opts._executing then return end
+
+    local id = tostring(entry.id or entry.title)
+    local code = tostring(entry.loadstring or "")
+    if #trim(code) == 0 then
+        notify("No Code", "Questo script non ha codice eseguibile.", 3)
+        return
+    end
+
+    local sec = inspectSecurity(code, id)
+    if sec.level == "HIGH" and not opts.bypassSecurity then
+        safeCall(State.ui.window, "Popup", {
+            title = "High Risk Detected",
+            subtitle = entry.title,
+            content = "Rilevate chiamate sensibili:\n" .. table.concat(sec.flags, "\n") .. "\n\nVuoi eseguire comunque?",
+            options = {
+                { text = "Cancel" },
+                {
+                    text = "Run Anyway",
+                    style = "danger",
+                    callback = function()
+                        if State.unloaded then return end
+                        opts.bypassSecurity = true
+                        executeScript(entry, opts)
+                    end,
+                },
+            },
+        })
+        return
+    end
+
+    opts._executing = true
+
+    local containers = getGuiContainers()
+    local before = {}
+    for _, c in ipairs(containers) do
+        pcall(function()
+            for _, ch in ipairs(c:GetChildren()) do
+                if ch:IsA("ScreenGui") and not State.hubGuis[ch] then
+                    before[ch] = true
+                end
+            end
+        end)
+    end
+
+    local fn, err = loadstring(code)
+    if type(fn) ~= "function" then
+        opts._executing = false
+        pushDevLevel("ERR", "COMPILE ERR [" .. id .. "]: " .. tostring(err))
+        notify("Compile Error", tostring(err or "n/a"), 4)
+        return
+    end
+
+    local ok, runRes = pcall(fn)
+    opts._executing = false
+
+    if not ok then
+        pushDevLevel("ERR", "RUNTIME ERR [" .. id .. "]: " .. tostring(runRes))
+        notify("Runtime Error", tostring(runRes or "n/a"), 4)
+        return
+    end
+
+    local detected = 0
+    for _, c in ipairs(containers) do
+        pcall(function()
+            for _, ch in ipairs(c:GetChildren()) do
+                if ch:IsA("ScreenGui") and not State.hubGuis[ch] and not before[ch] then
+                    State.trackedGuis[ch] = { source = entry.title, scriptId = id }
+                    detected = detected + 1
+                end
+            end
+        end)
+    end
+
+    State.activeScripts[id] = {
+        entry = entry,
+        startedAt = os.clock(),
+        cleanup = type(runRes) == "function" and runRes or nil,
+    }
+
+    pushActivity(string.format("EXEC '%s' (+%d ScreenGui; GUI tardive/loop non tracciati senza cleanup)", entry.title, detected))
+    toast("Executed", entry.title, 2)
+    if State.ui.refreshSearchResults then State.ui.refreshSearchResults() end
+    if State.ui.refreshLibrary then State.ui.refreshLibrary() end
+end
+
+local function killEverything()
+    if State.unloaded then return end
+    State.unloaded = true
+    State.remoteSpyEnabled = false
+
+    if searchDebounceThread then
+        pcall(task.cancel, searchDebounceThread)
+        searchDebounceThread = nil
+    end
+
+    for id, rec in pairs(State.activeScripts) do
+        if rec and type(rec.cleanup) == "function" then pcall(rec.cleanup) end
+        closeScriptGuis(id)
+    end
+    table.clear(State.activeScripts)
+
+    for gui in pairs(State.trackedGuis) do
+        pcall(function() if typeof(gui) == "Instance" then gui:Destroy() end end)
+    end
+    table.clear(State.trackedGuis)
+
+    for gui in pairs(State.hubGuis) do
+        pcall(function() if typeof(gui) == "Instance" then gui:Destroy() end end)
+    end
+    table.clear(State.hubGuis)
+
+    for _, conn in ipairs(State.connections) do
+        pcall(function() if conn.Connected then conn:Disconnect() end end)
+    end
+    table.clear(State.connections)
+
+    if State.ui.window then
+        if not safeCall(State.ui.window, "Unload") then
+            safeCall(State.ui.window, "Destroy")
+        end
+    end
+end
+
+local function confirmKillSwitch()
+    safeCall(State.ui.window, "Popup", {
+        title = "Kill Switch",
+        subtitle = "Distruggere tutto?",
+        content = "Ferma tutti gli script attivi, distrugge le GUI tracciate e scarica l'hub.",
+        options = {
+            { text = "Cancel" },
+            { text = "Destroy All", style = "danger", callback = killEverything },
+        },
+    })
+end
+
+-- ============================================================
+-- 11. LIBRARY & LIKES PERSISTENCE
+-- ============================================================
+local function loadLibrary()
+    local dec = decodeJson(readFile(Config.FileLibrary))
+    if type(dec) == "table" then
+        local cleanList = {}
+        for _, item in ipairs(dec) do
+            if type(item) == "table" then
+                local clean = sanitizeForStorage(item)
+                if clean then table.insert(cleanList, clean) end
+            end
+        end
+        State.library = cleanList
+    end
+end
+
+local function saveLibrary()
+    writeFile(Config.FileLibrary, encodeJson(sanitizeListForStorage(State.library)) or "[]")
+end
+
+local function addToLibrary(entry)
+    if not entry then return end
+    local clean = sanitizeForStorage(entry)
+    if not clean then return end
+    for _, it in ipairs(State.library) do
+        if tostring(it.id) == tostring(clean.id) then
+            toast("Already Saved", clean.title, 2)
+            return
+        end
+    end
+    table.insert(State.library, clean)
+    saveLibrary()
+    toast("Saved to Library", clean.title, 2)
+    if State.ui.refreshLibrary then State.ui.refreshLibrary() end
+    pushActivity("LIBRARY + " .. clean.title)
+end
+
+local function removeFromLibrary(id)
+    for i = #State.library, 1, -1 do
+        if tostring(State.library[i].id) == tostring(id) then
+            table.remove(State.library, i)
+        end
+    end
+    saveLibrary()
+    if State.ui.refreshLibrary then State.ui.refreshLibrary() end
+    pushActivity("LIBRARY - " .. tostring(id))
+end
+
+local function loadLiked()
+    local dec = decodeJson(readFile(Config.FileLiked))
+    if type(dec) == "table" then State.likedScriptIds = dec end
+end
+
+local function saveLiked()
+    writeFile(Config.FileLiked, encodeJson(State.likedScriptIds) or "{}")
+end
+
+local function toggleLike(entry)
+    if not entry then return end
+    local id = tostring(entry.id or entry.title)
+    getEntryBaseLikes(entry)
+    if State.likedScriptIds[id] then
+        State.likedScriptIds[id] = nil
+        toast("Like rimosso", entry.title, 2)
+    else
+        State.likedScriptIds[id] = true
+        toast("Like aggiunto", entry.title, 2)
+    end
+    saveLiked()
+    if State.ui.refreshSearchResults then State.ui.refreshSearchResults() end
+    if State.ui.refreshLibrary then State.ui.refreshLibrary() end
+end
+
+-- ============================================================
+-- 12. SETTINGS PERSISTENCE & RAYFIELD ALIGNMENT
+-- ============================================================
+local function loadExtraSettings()
+    local dec = decodeJson(readFile(Config.FileSettings))
+    if type(dec) == "table" then
+        State.pageSize = math.clamp(tonumber(dec.pageSize) or State.pageSize, Config.MinPageSize, Config.MaxPageSize)
+        if type(dec.theme) == "string" and isValidTheme(dec.theme) then
+            State.currentTheme = dec.theme
+        end
+        if type(dec.locale) == "string" and isValidLocale(dec.locale) then
+            State.currentLocale = dec.locale
+        end
+        if type(dec.devFilterLevel) == "string" and #trim(dec.devFilterLevel) > 0 then
+            State.devFilterLevel = string.upper(trim(dec.devFilterLevel))
+        end
+        if type(dec.remoteSpyEnabled) == "boolean" then
+            State.remoteSpyEnabled = dec.remoteSpyEnabled
+        end
+    end
+end
+
+local function saveExtraSettings()
+    if State.restoringConfig then return end
+    writeFile(Config.FileSettings, encodeJson({
+        pageSize = State.pageSize,
+        theme = State.currentTheme,
+        locale = State.currentLocale,
+        devFilterLevel = State.devFilterLevel,
+        remoteSpyEnabled = State.remoteSpyEnabled,
+    }) or "{}")
+end
+
+local function syncRayfieldAfterWindowInit(win)
+    if not win then return end
+    State.restoringConfig = true
+    pcall(function()
+        if win.Flags then
+            local flagTheme = type(win.Flags.SettingTheme) == "table" and win.Flags.SettingTheme[1] or win.Flags.SettingTheme
+            if isValidTheme(flagTheme) then
+                State.currentTheme = flagTheme
+            end
+            local flagLocale = type(win.Flags.SettingLocale) == "table" and win.Flags.SettingLocale[1] or win.Flags.SettingLocale
+            if isValidLocale(flagLocale) then
+                State.currentLocale = flagLocale
+            end
+            if tonumber(win.Flags.SettingPageSize) then
+                State.pageSize = math.clamp(math.floor(tonumber(win.Flags.SettingPageSize)), Config.MinPageSize, Config.MaxPageSize)
+            end
+            local flagLog = type(win.Flags.DevConsoleFilterLevel) == "table" and win.Flags.DevConsoleFilterLevel[1] or win.Flags.DevConsoleFilterLevel
+            if type(flagLog) == "string" and #trim(flagLog) > 0 then
+                State.devFilterLevel = string.upper(trim(flagLog))
+            end
+            if type(win.Flags.RemoteSpyEnabled) == "boolean" then
+                State.remoteSpyEnabled = win.Flags.RemoteSpyEnabled
+            end
+        end
+    end)
+
+    if isValidTheme(State.currentTheme) then
+        safeCall(win, "ChangeTheme", State.currentTheme)
+    end
+    if isValidLocale(State.currentLocale) then
+        safeCall(win, "SetLocale", State.currentLocale)
+    end
+    State.restoringConfig = false
+    saveExtraSettings()
+end
+
+-- ============================================================
+-- 13. EXECUTOR DETECTION (LOCAL + WEAO)
+-- ============================================================
+local function detectLocalExecutor()
+    local name = "Unknown"
+    pcall(function()
+        if type(identifyexecutor) == "function" then
+            name = tostring(identifyexecutor())
+        elseif type(getexecutorname) == "function" then
+            name = tostring(getexecutorname())
+        end
+    end)
+    return trim(name) ~= "" and trim(name) or "Unknown"
+end
+
+local FallbackExecutors = {
+    { name = "Delta", status = "Working", keyless = false, platform = "Mobile/PC", updatedAt = "2026-11-28" },
+    { name = "Wave", status = "Working", keyless = false, platform = "Windows", updatedAt = "2026-11-27" },
+    { name = "Solara", status = "Updating", keyless = true, platform = "Windows", updatedAt = "2026-11-30" },
+    { name = "Xeno", status = "Working", keyless = true, platform = "Windows", updatedAt = "2026-11-29" },
+}
+
+local function fetchExecutorStatus()
+    State.executors.localName = detectLocalExecutor()
+    local ok, body = httpGet("https://weao.xyz/api/status/exploits")
+    if ok and type(body) == "string" then
+        local dec = decodeJson(body)
+        if type(dec) == "table" and #dec > 0 then
+            State.executors.list = dec
+            State.executors.usingFallback = false
+            State.executors.lastUpdatedAt = os.time()
+            pushDevLevel("NET", "Executors :: WEAO live caricato")
+            return
+        end
+    end
+    State.executors.list = FallbackExecutors
+    State.executors.usingFallback = true
+    pushDevLevel("WARN", "Executors :: fallback attivo (WEAO non raggiungibile)")
+end
+
+-- ============================================================
+-- 14. RAYFIELD GEN2 BOOTSTRAP
+-- ============================================================
+local Rayfield
+do
+    local ok, rf = pcall(function()
+        local okLoad, body = httpGet("https://sirius.menu/gen2")
+        if not okLoad or type(body) ~= "string" then return nil end
+        return loadstring(body)()
+    end)
+    if not ok or not rf then
+        warn("[DM-Archive] Impossibile caricare Rayfield Gen2.")
+        return
+    end
+    Rayfield = rf
+end
+
+State.restoringConfig = true
+loadLibrary()
+loadLiked()
+loadExtraSettings()
+ensureFolder()
+resolveCurrentExperienceName()
+
+local window = Rayfield:CreateWindow({
+    name = Config.HubName .. " • " .. Config.Version,
+    theme = State.currentTheme,
+    configuration = {
+        autoSave = true,
+        autoLoad = true,
+        fileName = Config.ConfigFileName,
+        customFolder = "DM_Archive",
+    },
+})
+
+State.ui.window = window
+
+pcall(function()
+    window:CreateTag({
+        text = "LIVE • " .. Config.Version,
+        color = Color3.fromRGB(80, 200, 120),
+    })
+end)
+
+-- ============================================================
+-- 15. TAB DEFINITIONS
+-- ============================================================
+local tabSearch   = window:CreateTab("Search",       Config.Icons.Search)
+local tabLibrary  = window:CreateTab("Library",      Config.Icons.Library)
+local tabExec     = window:CreateTab("Executors",    Config.Icons.Executor)
+local tabDev      = window:CreateTab("Dev Console",  Config.Icons.Dev)
+local tabRemote   = window:CreateTab("Remote Spy",   Config.Icons.Spy)
+local tabActivity = window:CreateTab("Activity",     Config.Icons.Activity)
+local tabOutput   = window:CreateTab("Roblox Output", Config.Icons.Output)
+local tabDebug    = window:CreateTab("Debug / Test", Config.Icons.Debug)
+local tabSettings = window:CreateTab("Settings",     Config.Icons.Settings)
+local tabCredits  = window:CreateTab("Credits",      Config.Icons.Credits)
+
+State.ui.tabs = {
+    search = tabSearch, library = tabLibrary, exec = tabExec,
+    dev = tabDev, remote = tabRemote, activity = tabActivity,
+    output = tabOutput, debug = tabDebug, settings = tabSettings, credits = tabCredits,
+}
+
+-- ============================================================
+-- 16. SEARCH TAB — COLLEGATO ALLE BARRE/API DEI DISTRIBUTORI
+-- ============================================================
+tabSearch:CreateInput({
+    name = "Barra di Ricerca Esperienza / Script",
+    placeholder = "Scrivi anche con errori (es. bloxfrut, rivals, mm2)...",
+    clearOnFocus = false,
+    flag = "SearchQueryInput",
+    callback = function(text)
+        State.search.rawQuery = tostring(text or "")
+        State.search.page = 1
+        runSearch(State.search)
+    end,
+})
+
+local sourceOptions = { "All Sources" }
+for _, a in ipairs(SourceAdapters) do
+    table.insert(sourceOptions, a.label)
+end
+
+tabSearch:CreateDropdown({
+    name = "Distributore / Barra di Ricerca",
+    options = sourceOptions,
+    value = "All Sources",
+    flag = "SearchSourceFilter",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        if c == "All Sources" then
+            State.search.sourceId = "all"
+        else
+            for _, a in ipairs(SourceAdapters) do
+                if a.label == c then
+                    State.search.sourceId = a.id
+                    break
+                end
+            end
+        end
+        State.search.page = 1
+        pushActivity("FILTER source -> " .. tostring(State.search.sourceId))
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateDropdown({
+    name = "Filtro Chiave",
+    options = { "All Scripts", "Solo No-Key", "Solo Key" },
+    value = "All Scripts",
+    flag = "SearchKeyFilter",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        if c == "Solo No-Key" then State.search.mode = "keyless"
+        elseif c == "Solo Key" then State.search.mode = "key"
+        else State.search.mode = "all" end
+        State.search.page = 1
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateDropdown({
+    name = "Ordinamento",
+    options = { "Views", "Likes", "Newest", "Updated" },
+    value = "Views",
+    flag = "SearchSortBy",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        if c == "Likes" then State.search.sortBy = "likes"
+        elseif c == "Newest" then State.search.sortBy = "createdAt"
+        elseif c == "Updated" then State.search.sortBy = "updatedAt"
+        else State.search.sortBy = "views" end
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateToggle({
+    name = "Solo verificati",
+    value = false,
+    flag = "SearchVerifiedOnly",
+    callback = function(v)
+        State.search.verifiedOnly = v == true
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateToggle({
+    name = "Escludi patchati",
+    value = false,
+    flag = "SearchExcludePatched",
+    callback = function(v)
+        State.search.excludePatched = v == true
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateToggle({
+    name = "Solo Universal",
+    value = false,
+    flag = "SearchUniversalOnly",
+    callback = function(v)
+        State.search.universalOnly = v == true
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateToggle({
+    name = "Solo esperienza corrente",
+    value = false,
+    flag = "SearchCurrentGameOnly",
+    callback = function(v)
+        State.search.currentGameOnly = v == true
+        runSearch(State.search)
+    end,
+})
+
+tabSearch:CreateButton({
+    name = "Cerca / Aggiorna Tutti i Risultati",
+    callback = function()
+        runSearch(State.search, true)
+    end,
+})
+
+State.ui.progressStatusText = tabSearch:CreateText({
+    name = "",
+    text = "",
+})
+State.ui.progressBar = tabSearch:CreateProgress({
+    name = "Console Search Progress",
+    range = { 0, 100 },
+    value = 0,
+    showValue = true,
+})
+
+local resultsHeader = tabSearch:CreateText({
+    name = "Risultati",
+    text = "In attesa della prima ricerca...",
+})
+
+local pageLabel = tabSearch:CreateText({
+    name = "Pagina",
+    text = "1 / 1",
+})
+
+-- Pool fisso fino a Config.MaxPageSize per evitare ricreazione elementi durante la paginazione
+local searchSlots = {}
+for i = 1, Config.MaxPageSize do
+    local slot = {}
+    slot.info = tabSearch:CreateText({ name = "", text = "" })
+    slot.actionBtn = tabSearch:CreateButton({
+        name = "(vuoto)",
+        callback = function()
+            if not slot.entry then return end
+            local e = slot.entry
+            safeCall(State.ui.window, "Popup", {
+                title = e.title,
+                subtitle = "Fonte: " .. tostring(e.sourceId),
+                content = string.format(
+                    "Game: %s\nKey: %s\nViews: %s • Likes: %s\nURL: %s",
+                    e.game,
+                    e.keyRequired and "Sì" or "No",
+                    formatNumber(e.views),
+                    formatNumber(getEntryLikes(e)),
+                    e.url ~= "" and e.url or "(nessun URL)"
+                ),
+                options = {
+                    { text = "Execute", style = "primary", callback = function() executeScript(e) end },
+                    { text = "Save to Library", style = "neutral", callback = function() addToLibrary(e) end },
+                    {
+                        text = "Inspect",
+                        style = "neutral",
+                        callback = function()
+                            local sec = inspectSecurity(e.loadstring or "", e.id)
+                            safeCall(State.ui.window, "Popup", {
+                                title = "Inspect — " .. e.title,
+                                subtitle = "Risk: " .. sec.level,
+                                content = "Flags:\n" ..
+                                    (#sec.flags > 0 and table.concat(sec.flags, "\n") or "(nessuno)") ..
+                                    "\n\nURLs rilevati: " .. #sec.remoteUrls ..
+                                    "\n\nSource (troncato):\n" .. string.sub(e.loadstring or "", 1, 800),
+                                options = { { text = "OK", style = "primary" } },
+                            })
+                        end,
+                    },
+                    { text = "Like +", style = "neutral", callback = function() toggleLike(e) end },
+                    {
+                        text = "Copy Code",
+                        style = "neutral",
+                        callback = function()
+                            if type(setclipboard) == "function" then
+                                pcall(setclipboard, e.loadstring or "")
+                                toast("Copied", e.title, 2)
+                            else
+                                notify("Copy", "setclipboard non disponibile", 3)
+                            end
+                        end,
+                    },
+                    {
+                        text = "Stop (se attivo)",
+                        style = "danger",
+                        callback = function()
+                            local sid = tostring(e.id or e.title)
+                            if State.activeScripts[sid] then
+                                stopScript(sid)
+                            end
+                        end,
+                    },
+                },
+            })
+        end,
+    })
+    table.insert(searchSlots, slot)
+end
+State.ui.search.slots = searchSlots
+
+local function updatePaginationUI()
+    local total = math.max(1, tonumber(State.search.totalPages) or 1)
+    State.search.page = math.clamp(tonumber(State.search.page) or 1, 1, total)
+    safeCall(pageLabel, "Set", string.format("%d / %d", State.search.page, total))
+end
+
+State.ui.refreshSearchResults = function()
+    if State.unloaded then return end
+    updatePaginationUI()
+
+    local results = State.search.lastResults or {}
+    local statuses = State.search.lastStatuses or {}
+    local latencies = State.search.lastLatencies or {}
+
+    local statusParts = {}
+    for _, a in ipairs(SourceAdapters) do
+        local st = statuses[a.id] or "—"
+        local ms = latencies[a.id]
+        table.insert(statusParts, a.label .. "=" .. st .. (ms and ("(" .. ms .. "ms)") or ""))
+    end
+
+    local queryBanner = ""
+    if #trim(State.search.rawQuery) > 0 then
+        if State.search.correctedQuery ~= "" and State.search.correctedQuery ~= State.search.rawQuery then
+            queryBanner = string.format("Query: '%s' -> '%s'\n", State.search.rawQuery, State.search.correctedQuery)
+        else
+            queryBanner = string.format("Query: '%s'\n", State.search.correctedQuery)
+        end
+    end
+
+    safeCall(resultsHeader, "Set", string.format(
+        "%sPagina %d/%d • %d risultati totali\nFonti: %s",
+        queryBanner,
+        State.search.page,
+        State.search.totalPages,
+        #results,
+        table.concat(statusParts, " | ")
+    ))
+
+    local startIdx = ((State.search.page - 1) * State.pageSize) + 1
+    local endIdx = math.min(#results, startIdx + State.pageSize - 1)
+
+    for i = 1, #searchSlots do
+        local slot = searchSlots[i]
+        local dataIdx = startIdx + i - 1
+        local entry = (i <= State.pageSize and dataIdx <= endIdx) and results[dataIdx] or nil
+        slot.entry = entry
+        if entry then
+            local statusLabel = entry.isPatched and "PATCHED" or "Working"
+            safeCall(slot.info, "SetTitle", string.format("%d. %s", dataIdx, entry.title))
+            safeCall(slot.info, "Set", string.format(
+                "[%s] Game: %s | %s | Views: %s | Likes: %s | %s",
+                tostring(entry.sourceId),
+                entry.game,
+                entry.keyRequired and "Key" or "No-Key",
+                formatNumber(entry.views),
+                formatNumber(getEntryLikes(entry)),
+                statusLabel
+            ))
+            safeCall(slot.actionBtn, "SetTitle", "Azioni — " .. entry.title)
+        else
+            safeCall(slot.info, "SetTitle", "")
+            safeCall(slot.info, "Set", "")
+            safeCall(slot.actionBtn, "SetTitle", "(vuoto)")
+        end
+    end
+end
+
+tabSearch:CreateDivider({ text = "Paginazione" })
+
+tabSearch:CreateButton({
+    name = "Pagina precedente",
+    callback = function()
+        if State.search.page > 1 then
+            State.search.page = State.search.page - 1
+            updatePaginationUI()
+            runSearch(State.search, true)
+        end
+    end,
+})
+
+tabSearch:CreateButton({
+    name = "Pagina successiva",
+    callback = function()
+        if State.search.page < State.search.totalPages then
+            State.search.page = State.search.page + 1
+            updatePaginationUI()
+            runSearch(State.search, true)
+        end
+    end,
+})
+
+-- ============================================================
+-- 17. LIBRARY TAB (PAGINATA CON SLOT FINO A Config.LibraryMaxSlots)
+-- ============================================================
+local libraryHeader = tabLibrary:CreateText({ name = "Library", text = "Nessuno script salvato." })
+local libraryPageLabel = tabLibrary:CreateText({ name = "Pagina Library", text = "1 / 1" })
+
+local librarySlots = {}
+for i = 1, Config.LibraryMaxSlots do
+    local slot = {}
+    slot.info = tabLibrary:CreateText({ name = "", text = "" })
+    slot.btn = tabLibrary:CreateButton({
+        name = "(vuoto)",
+        callback = function()
+            if not slot.entry then return end
+            local e = slot.entry
+            safeCall(State.ui.window, "Popup", {
+                title = e.title,
+                subtitle = "Library",
+                content = "Esegui, rimuovi o ispeziona questo script salvato.",
+                options = {
+                    { text = "Execute", style = "primary", callback = function() executeScript(e) end },
+                    { text = "Remove", style = "danger", callback = function() removeFromLibrary(e.id) end },
+                    {
+                        text = "Inspect",
+                        style = "neutral",
+                        callback = function()
+                            local sec = inspectSecurity(e.loadstring or "", e.id)
+                            notify("Risk: " .. sec.level, #sec.flags > 0 and table.concat(sec.flags, ", ") or "nessun flag", 4)
+                        end,
+                    },
+                    {
+                        text = "Copy",
+                        style = "neutral",
+                        callback = function()
+                            if type(setclipboard) == "function" then
+                                pcall(setclipboard, e.loadstring or "")
+                                toast("Copied", e.title, 2)
+                            end
+                        end,
+                    },
+                },
+            })
+        end,
+    })
+    table.insert(librarySlots, slot)
+end
+
+State.ui.refreshLibrary = function()
+    local lib = State.library or {}
+    local pageSz = math.clamp(tonumber(State.pageSize) or Config.DefaultPage, 1, #librarySlots)
+    local totalLibPages = math.max(1, math.ceil(#lib / pageSz))
+    State.libraryPage = math.clamp(tonumber(State.libraryPage) or 1, 1, totalLibPages)
+
+    safeCall(libraryHeader, "Set", string.format("%d script salvati.", #lib))
+    safeCall(libraryPageLabel, "Set", string.format("Pagina %d / %d", State.libraryPage, totalLibPages))
+
+    local startIdx = ((State.libraryPage - 1) * pageSz) + 1
+    local endIdx = math.min(#lib, startIdx + pageSz - 1)
+
+    for i = 1, #librarySlots do
+        local slot = librarySlots[i]
+        local dataIdx = startIdx + i - 1
+        local e = (i <= pageSz and dataIdx <= endIdx) and lib[dataIdx] or nil
+        slot.entry = e
+        if e then
+            safeCall(slot.info, "SetTitle", string.format("%d. %s", dataIdx, e.title))
+            safeCall(slot.info, "Set", string.format("[%s] Game: %s • %s • Likes: %s",
+                tostring(e.sourceId), e.game, e.keyRequired and "Key" or "No-Key", formatNumber(getEntryLikes(e))))
+            safeCall(slot.btn, "SetTitle", "Azioni — " .. e.title)
+        else
+            safeCall(slot.info, "SetTitle", "")
+            safeCall(slot.info, "Set", "")
+            safeCall(slot.btn, "SetTitle", "(vuoto)")
+        end
+    end
+end
+
+tabLibrary:CreateButton({
+    name = "Pagina precedente Library",
+    callback = function()
+        if State.libraryPage > 1 then
+            State.libraryPage = State.libraryPage - 1
+            State.ui.refreshLibrary()
+        end
+    end,
+})
+
+tabLibrary:CreateButton({
+    name = "Pagina successiva Library",
+    callback = function()
+        local pageSz = math.clamp(tonumber(State.pageSize) or Config.DefaultPage, 1, #librarySlots)
+        local totalLibPages = math.max(1, math.ceil(#(State.library or {}) / pageSz))
+        if State.libraryPage < totalLibPages then
+            State.libraryPage = State.libraryPage + 1
+            State.ui.refreshLibrary()
+        end
+    end,
+})
+
+-- ============================================================
+-- 18. EXECUTORS TAB
+-- ============================================================
+local execHeader = tabExec:CreateText({ name = "Executor Locale", text = "Rilevamento in corso..." })
+local execListText = tabExec:CreateText({ name = "Lista", text = "" })
+
+local function refreshExecutorUI()
+    safeCall(execHeader, "Set", "In uso: " .. State.executors.localName)
+    local lines = {}
+    for _, e in ipairs(State.executors.list or {}) do
+        table.insert(lines, string.format(
+            "• %s | %s | %s | %s | %s",
+            tostring(e.name or "?"),
+            tostring(e.status or e.updateStatus or "?"),
+            tostring(e.platform or "?"),
+            (e.keyless == true or e.free == true) and "No-Key" or "Key",
+            tostring(e.updatedAt or e.updateTime or "?")
+        ))
+    end
+    if #lines == 0 then lines = { "(nessun dato)" } end
+    safeCall(execListText, "Set", (State.executors.usingFallback and "[FALLBACK] " or "[LIVE] ") ..
+        "\n" .. table.concat(lines, "\n"))
+end
+
+tabExec:CreateButton({
+    name = "Aggiorna lista Executors",
+    callback = function()
+        fetchExecutorStatus()
+        refreshExecutorUI()
+    end,
+})
+
+-- ============================================================
+-- 19. CONSOLES & DEV CONSOLE UTILITIES
+-- ============================================================
+State.consoles.dev = tabDev:CreateConsole({
+    name = "Dev Console", height = 250, follow = true, maxLines = 400,
+})
+State.consoles.remote = tabRemote:CreateConsole({
+    name = "Remote Spy", height = 260, follow = true, maxLines = 300,
+})
+State.consoles.activity = tabActivity:CreateConsole({
+    name = "Activity Tracker", height = 320, follow = true, maxLines = 500,
+})
+State.consoles.roblox = tabOutput:CreateConsole({
+    name = "Roblox Output", height = 260, follow = true, maxLines = 400,
+})
+
+tabRemote:CreateToggle({
+    name = "Abilita Remote Spy",
+    value = State.remoteSpyEnabled,
+    flag = "RemoteSpyEnabled",
+    callback = function(v)
+        State.remoteSpyEnabled = (v == true)
+        saveExtraSettings()
+        pushDevLevel("INFO", "Remote Spy -> " .. (State.remoteSpyEnabled and "ABILITATO" or "DISABILITATO"))
+    end,
+})
+
+tabDev:CreateDropdown({
+    name = "Filtro Livello Log",
+    options = { "ALL", "INFO", "WARN", "ERR", "NET" },
+    value = State.devFilterLevel,
+    flag = "DevConsoleFilterLevel",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        State.devFilterLevel = tostring(c or "ALL")
+        saveExtraSettings()
+        rebuildDevConsole()
+        pushDevLevel("INFO", "Filtro Dev Console impostato su: " .. State.devFilterLevel)
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Diagnostica Ambiente & Executor",
+    callback = function()
+        local expName = resolveCurrentExperienceName()
+        pushDevLevel("INFO", string.format("Executor=%s | PlaceId=%s | GameId=%s | Exp='%s'",
+            detectLocalExecutor(), tostring(game.PlaceId), tostring(game.GameId), expName ~= "" and expName or "N/A"))
+        pushDevLevel("INFO", string.format("API: hookmetamethod=%s | gethui=%s | writefile=%s | setclipboard=%s",
+            tostring(type(hookmetamethod) == "function"),
+            tostring(type(gethui) == "function"),
+            tostring(type(writefile) == "function"),
+            tostring(type(setclipboard) == "function")))
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Snapshot Stato (Scripts / GUI / Library)",
+    callback = function()
+        local act, gui = 0, 0
+        for _ in pairs(State.activeScripts) do act = act + 1 end
+        for _ in pairs(State.trackedGuis) do gui = gui + 1 end
+        pushDevLevel("INFO", string.format("Snapshot -> ActiveScripts=%d | TrackedGUI=%d | Library=%d | Results=%d | PageSize=%d",
+            act, gui, #(State.library or {}), #(State.search.lastResults or {}), State.pageSize))
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Benchmark Latenza di Tutte le 12 Fonti",
+    callback = function()
+        pushDevLevel("NET", "Avvio benchmark su 12 fonti...")
+        for _, a in ipairs(SourceAdapters) do
+            task.spawn(function()
+                local t0 = os.clock()
+                local ok, res = pcall(a.fetch, "test", 1, { pageSize = 5, mode = "all" })
+                local ms = math.floor((os.clock() - t0) * 1000)
+                if ok and type(res) == "table" then
+                    pushDevLevel("NET", string.format("Bench %-20s -> %s (%d item, %dms)", a.label, tostring(res.status), #(res.results or {}), ms))
+                else
+                    pushDevLevel("ERR", string.format("Bench %-20s -> ERR (%dms): %s", a.label, ms, tostring(res)))
+                end
+            end)
+        end
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Esporta Log (File + Clipboard)",
+    callback = function()
+        local content = safeCall(State.consoles.dev, "Get") or ""
+        local saved = writeFile(Config.FileDevLogs, tostring(content))
+        local copied = false
+        if type(setclipboard) == "function" then
+            copied = pcall(setclipboard, tostring(content))
+        end
+        pushDevLevel("INFO", string.format("Export Dev Log -> file=%s (%s) | clipboard=%s",
+            Config.FileDevLogs, tostring(saved), tostring(copied)))
+        toast("Dev Log", "Esportato", 2)
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Svuota Cache JSON",
+    callback = function()
+        writeFile(Config.FileCacheSBX, "[]")
+        writeFile(Config.FileCacheAny, "[]")
+        pushDevLevel("WARN", "Cache JSON svuotata.")
+        toast("Cache", "Svuotata", 2)
+    end,
+})
+
+tabDev:CreateButton({
+    name = "Clear Console",
+    callback = function()
+        table.clear(State.devBuffer)
+        safeCall(State.consoles.dev, "Clear")
+    end,
+})
+
+tabRemote:CreateButton({
+    name = "Clear",
+    callback = function()
+        table.clear(State.remoteSpyBuffer)
+        safeCall(State.consoles.remote, "Clear")
+    end,
+})
+
+tabActivity:CreateButton({
+    name = "Clear",
+    callback = function()
+        table.clear(State.activityBuffer)
+        safeCall(State.consoles.activity, "Clear")
+    end,
+})
+
+tabOutput:CreateButton({
+    name = "Clear",
+    callback = function()
+        table.clear(State.outputBuffer)
+        safeCall(State.consoles.roblox, "Clear")
+    end,
+})
+
+hookRobloxOutput()
+hookRemoteSpy()
+
+-- ============================================================
+-- 20. DEBUG / TEST TAB
+-- ============================================================
+tabDebug:CreateButton({
+    name = "Test connessione tutte le 12 fonti",
+    callback = function()
+        pushDevLevel("INFO", "Debug :: test asincrono su tutte le fonti...")
+        for _, a in ipairs(SourceAdapters) do
+            task.spawn(function()
+                local ok, result = pcall(a.fetch, "test", 1, { pageSize = 3, mode = "all" })
+                if ok and type(result) == "table" then
+                    pushDevLevel("NET", string.format("  %s -> %s (%d results)", a.id, tostring(result.status), #(result.results or {})))
+                else
+                    pushDevLevel("ERR", string.format("  %s -> CRASH (%s)", a.id, tostring(result)))
+                end
+            end)
+        end
+        toast("Debug", "Test fonti avviato", 2)
+    end,
+})
+
+tabDebug:CreateButton({
+    name = "Riepilogo GUI tracciate / script attivi",
+    callback = function()
+        local guiCount = 0
+        for _ in pairs(State.trackedGuis) do guiCount = guiCount + 1 end
+        local activeCount = 0
+        for _ in pairs(State.activeScripts) do activeCount = activeCount + 1 end
+        notify("Debug", string.format("GUI: %d • Script attivi: %d", guiCount, activeCount), 4)
+    end,
+})
+
+tabDebug:CreateButton({
+    name = "Triggera notifica di test",
+    callback = function()
+        notify("Debug", "Notifica di test ok", 3)
+        toast("Debug", "Toast di test", 2)
+    end,
+})
+
+tabDebug:CreateButton({
+    name = "Scrivi log nel Roblox Console",
+    callback = function()
+        pushTo("roblox", string.format("[%s] [Info] [DM-Archive] Manual debug write", nowClock()))
+        pushDevLevel("INFO", "Manual write to Roblox console")
+    end,
+})
+
+-- ============================================================
+-- 21. SETTINGS TAB
+-- ============================================================
+tabSettings:CreateDropdown({
+    name = "Tema",
+    options = Config.Themes,
+    value = State.currentTheme,
+    flag = "SettingTheme",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        if c and isValidTheme(c) then
+            State.currentTheme = c
+            safeCall(State.ui.window, "ChangeTheme", c)
+            saveExtraSettings()
+            pushDevLevel("INFO", "Theme -> " .. c)
+        end
+    end,
+})
+
+tabSettings:CreateDropdown({
+    name = "Lingua (locale)",
+    options = Config.Locales,
+    value = State.currentLocale,
+    flag = "SettingLocale",
+    callback = function(choice)
+        local c = type(choice) == "table" and choice[1] or choice
+        if c and isValidLocale(c) then
+            State.currentLocale = c
+            safeCall(State.ui.window, "SetLocale", c)
+            saveExtraSettings()
+            pushDevLevel("INFO", "Locale -> " .. c)
+        end
+    end,
+})
+
+tabSettings:CreateSlider({
+    name = "Elementi per pagina",
+    range = { Config.MinPageSize, Config.MaxPageSize },
+    increment = 1,
+    value = State.pageSize,
+    suffix = "",
+    flag = "SettingPageSize",
+    callback = function(v)
+        State.pageSize = math.clamp(math.floor(v), Config.MinPageSize, Config.MaxPageSize)
+        saveExtraSettings()
+        if State.ui.refreshSearchResults then
+            State.ui.refreshSearchResults()
+        end
+        if State.ui.refreshLibrary then
+            State.ui.refreshLibrary()
+        end
+    end,
+})
+
+tabSettings:CreateToggle({
+    name = "RAYFIELD_SECURE (richiede riavvio)",
+    description = "Attivo al riavvio prima di caricare Rayfield. In Secure Mode ID icone grezzi possono risultare vuoti (icone interne via cache/getcustomasset).",
+    value = State.secureFlagSaved,
+    flag = "SettingSecureFlag",
+    callback = function(v)
+        State.secureFlagSaved = (v == true)
+        writeFile(Config.FileSecureFlag, State.secureFlagSaved and "1" or "0")
+        notify("RAYFIELD_SECURE", State.secureFlagSaved and "Flag salvata (attiva al prossimo avvio)." or "Flag disattivata al prossimo avvio.", 4)
+    end,
+})
+
+tabSettings:CreateButton({
+    name = "Salva configurazione manualmente",
+    callback = function()
+        safeCall(State.ui.window, "Save")
+        saveExtraSettings()
+        toast("Config", "Salvata", 2)
+    end,
+})
+
+tabSettings:CreateButton({
+    name = "Carica configurazione",
+    callback = function()
+        State.restoringConfig = true
+        safeCall(State.ui.window, "Load")
+        loadExtraSettings()
+        syncRayfieldAfterWindowInit(State.ui.window)
+        toast("Config", "Caricata", 2)
+    end,
+})
+
+tabSettings:CreateButton({
+    name = "Kill Switch",
+    callback = function()
+        confirmKillSwitch()
+    end,
+})
+
+-- ============================================================
+-- 22. CREDITS (ULTIMA TAB)
+-- ============================================================
+tabCredits:CreateText({
+    name = "Dev-Murder Repository",
+    text =
+        "Hub multi-fonte su Rayfield Gen2 con auto-correzione del nome esperienza nella forma/lingua originale, barra di avanzamento in stile console e ricerca collegata alle barre/endpoint dei distributori.\n\n" ..
+        "Fonti e distributori collegati (12):\n" ..
+        "• ScriptBlox Search & Trending\n" ..
+        "• RScripts Search & RbxScripts Search\n" ..
+        "• WEAO Exploits Feed\n" ..
+        "• GitHub Ro-Exec Catalog, Lua Hubs Index, Universal Scripts, Explorer++ & SimpleSpy\n" ..
+        "• Cache Locale / Archivio JSON & Dataset Offline Integrato\n\n" ..
+        "Buon utilizzo.",
+})
+
+-- ============================================================
+-- 23. INIT
+-- ============================================================
+syncRayfieldAfterWindowInit(window)
+State.ready = true
+pushDevLevel("INFO", "Hub inizializzato • " .. Config.Version)
+fetchExecutorStatus()
+refreshExecutorUI()
+State.ui.refreshLibrary()
+State.ui.refreshSearchResults()
+runSearch(State.search, true)
+toast("DM-Archive", "Pronto • " .. Config.Version, 3)
