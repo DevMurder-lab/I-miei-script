@@ -1,12 +1,11 @@
 --[[
 	Dev-Murder Explorer (Minimized: DM-Archive)
 	Rayfield Gen2 Single-File Script
-	- Automatic Locale Detection (Roblox / Device) with Protected Brand/Tool Names
-	- 9 Providers: ScriptBlox, RScripts, RBLXScripts, WeAreDevs, Pastebin, GitHub Raw, Local Archive, BloxScriptHub, LuaScripts
-	- Full Script Teardown + LocalPlayer Character Reset & Rebuild
-	- dev-murder-console (loadstring/code input above, require() below, log isolation, visible Remote/Module scanner)
-	- Tools & Spies (Infinity Yield, Fling R6, Fling R15, Cobalt, Hydro/Hydroxide, SimpleSpy)
-	- Persistent Quick List with Quick List + on every entry
+	- Auto Locale Detection (Roblox / Device) + Protected Brand Names
+	- 9 Script Providers + Full Stop & Character Reset
+	- dev-murder-console (loadstring above, require() below, log isolation, visible Remote/Module scanner)
+	- Tools & Spies (CMD bar removed) + Persistent Quick List
+	- Anime List Tab (External Jikan API, Search, Refresh, Copy Name, Rankings/Random, Score & Feedback)
 ]]
 
 -- ============================================================================
@@ -36,11 +35,19 @@ local LocalizationService = safeGetService("LocalizationService")
 
 local Config = {
 	HubName = "Dev-Murder Explorer",
-	HubSubtitle = "9 Providers • dev-murder-console • Tools",
+	HubSubtitle = "9 Providers • Anime List • Tools",
 	CollapsedPillName = "DM-Archive",
-	Version = "v3.6.0-autolocale",
+	Version = "v3.6.0-gen2",
 	DefaultTheme = "frost",
 	Themes = { "default", "cobalt", "ember", "amethyst", "frost", "rose" },
+	ProtectedNames = {
+		["Dev-Murder Explorer"] = true,
+		["DM-Archive"] = true,
+		["dev-murder-console"] = true,
+		["Quick List"] = true,
+		["Tools & Spies"] = true,
+		["Anime List"] = true,
+	},
 	Icons = {
 		Close = 83277910885129,
 		Settings = 129180860773723,
@@ -52,6 +59,7 @@ local Config = {
 	ConfigFileName = "DevMurderExplorer",
 	CacheFolder = "DM_Archive_Cache",
 	QuickExecFile = "DM_Archive_Cache/quick_list.json",
+	AnimeFeedbackFile = "DM_Archive_Cache/anime_feedback.json",
 	SecureFlagFile = "DM_Archive_Cache/rayfield_secure.flag",
 	ProviderKeysFile = "DM_Archive_Cache/provider_keys.json",
 	ScriptsPageSize = 15,
@@ -60,33 +68,11 @@ local Config = {
 	GuiPrefix = "DM_",
 	MaxConsoleLines = 300,
 	TranslateApiUrl = "https://api.mymemory.translated.net/get",
-	ProtectedNames = {
-		"Dev-Murder Explorer",
-		"DM-Archive",
-		"dev-murder-console",
-		"Tools & Spies",
-		"Quick List",
-		"Quick List +",
-		"Infinity Yield",
-		"Fling R6",
-		"Fling R15",
-		"Cobalt",
-		"Hydro / Hydroxide",
-		"SimpleSpy",
-		"ScriptBlox",
-		"RScripts",
-		"RBLXScripts",
-		"WeAreDevs",
-		"Pastebin",
-		"GitHub Raw",
-		"Local Archive",
-		"BloxScriptHub",
-		"LuaScripts",
-	},
+	JikanBaseUrl = "https://api.jikan.moe/v4",
 	Credits = {
 		Author = "Custom Build",
-		Contributors = "ScriptBlox, RScripts, RBLXScripts, WeAreDevs, Pastebin, GitHub, Local Archive, BloxScriptHub, LuaScripts",
-		Notes = "Dev-Murder Explorer (DM-Archive) with automatic Roblox/device locale detection, protected brand/tool names, 9-provider search, dev-murder-console, visible remote/module scanner, Tools & Spies, and Quick List.",
+		Contributors = "ScriptBlox, RScripts, RBLXScripts, WeAreDevs, Pastebin, GitHub, Local Archive, BloxScriptHub, LuaScripts, Jikan API",
+		Notes = "Dev-Murder Explorer (DM-Archive) with auto device/Roblox locale translation, 9 providers, console + scanner, Tools & Spies, Quick List, and Anime List.",
 	},
 	Providers = {
 		"All Providers (9)",
@@ -125,11 +111,8 @@ local Config = {
 			["Execute"] = "Esegui",
 			["Stop & Reset"] = "Ferma e Resetta",
 			["Copy Code"] = "Copia codice",
-			["Remove"] = "Rimuovi",
-			["Scan Now"] = "Scansiona ora",
-			["Run Code"] = "Esegui codice",
-			["Clear Log"] = "Pulisci log",
-			["Isolate Logs"] = "Isola log",
+			["Copy Name"] = "Copia nome",
+			["Refresh"] = "Aggiorna",
 			["Full Char Reset"] = "Reset completo PG",
 		},
 		es = {
@@ -137,36 +120,24 @@ local Config = {
 			["Execute"] = "Ejecutar",
 			["Stop & Reset"] = "Detener y Reiniciar",
 			["Copy Code"] = "Copiar código",
-			["Remove"] = "Eliminar",
-			["Scan Now"] = "Escanear ahora",
-			["Run Code"] = "Ejecutar código",
-			["Clear Log"] = "Limpiar registro",
-			["Isolate Logs"] = "Aislar registros",
-			["Full Char Reset"] = "Reinicio completo PG",
+			["Copy Name"] = "Copiar nombre",
+			["Refresh"] = "Actualizar",
 		},
 		fr = {
 			["Search Query"] = "Requête",
 			["Execute"] = "Exécuter",
 			["Stop & Reset"] = "Arrêter et Réinitialiser",
 			["Copy Code"] = "Copier le code",
-			["Remove"] = "Supprimer",
-			["Scan Now"] = "Scanner maintenant",
-			["Run Code"] = "Exécuter le code",
-			["Clear Log"] = "Effacer le journal",
-			["Isolate Logs"] = "Isoler les journaux",
-			["Full Char Reset"] = "Réinitialisation PG",
+			["Copy Name"] = "Copier le nom",
+			["Refresh"] = "Actualiser",
 		},
 		de = {
 			["Search Query"] = "Suchanfrage",
 			["Execute"] = "Ausführen",
 			["Stop & Reset"] = "Stoppen & Zurücksetzen",
 			["Copy Code"] = "Code kopieren",
-			["Remove"] = "Entfernen",
-			["Scan Now"] = "Jetzt scannen",
-			["Run Code"] = "Code ausführen",
-			["Clear Log"] = "Protokoll leeren",
-			["Isolate Logs"] = "Protokolle isolieren",
-			["Full Char Reset"] = "Vollständiger PG-Reset",
+			["Copy Name"] = "Name kopieren",
+			["Refresh"] = "Aktualisieren",
 		},
 	},
 }
@@ -354,7 +325,6 @@ local State = {
 	unloaded = false,
 	currentTheme = Config.DefaultTheme,
 	detectedLocale = "en",
-	detectedRawLocale = "en-us",
 	pageSize = Config.ScriptsPageSize,
 	consolePaused = false,
 	isolateConsoleLogs = true,
@@ -368,6 +338,16 @@ local State = {
 
 	quickList = {},
 	selectedQuickIndex = 1,
+
+	anime = {
+		query = "",
+		category = "Top Anime",
+		items = {},
+		selectedIndex = 1,
+		isLoading = false,
+		feedbackMap = {},
+		currentFeedback = "Watching • 10/10",
+	},
 
 	resolvedSourceCache = {},
 	translationCache = {},
@@ -410,6 +390,7 @@ local State = {
 			console = nil,
 			tools = nil,
 			quick = nil,
+			anime = nil,
 			settings = nil,
 		},
 		tags = {},
@@ -418,6 +399,7 @@ local State = {
 			search = nil,
 		},
 		refreshQuickUI = nil,
+		refreshAnimeUI = nil,
 	},
 }
 
@@ -427,9 +409,10 @@ local stopAndResetScript
 local performExecute
 local fetchAndRenderUnifiedSearch
 local refreshQuickListTab
+local refreshAnimeListTab
 
 -- ============================================================================
--- 3. CORE HELPERS, AUTO LOCALE & PROTECTED NAMES
+-- 3. CORE HELPERS, AUTO LOCALE & PERSISTENCE
 -- ============================================================================
 local function trimString(s)
 	return (tostring(s or ""):match("^%s*(.-)%s*$")) or ""
@@ -444,45 +427,29 @@ local function truncateLabel(s, maxLen)
 	return string.sub(str, 1, math.max(1, cap - 3)) .. "..."
 end
 
-local function isProtectedBrandOrToolName(text)
-	local raw = trimString(tostring(text or ""))
-	if #raw == 0 then
-		return true
-	end
-	for _, protected in ipairs(Config.ProtectedNames) do
-		if raw == protected or string.find(raw, protected, 1, true) ~= nil then
-			return true
-		end
-	end
-	return false
-end
-
-local function detectDeviceAndRobloxLocale()
+local function detectDeviceOrRobloxLocale()
 	local rawLocale = ""
 	if Players and Players.LocalPlayer then
 		pcall(function()
 			if type(Players.LocalPlayer.LocaleId) == "string" and #trimString(Players.LocalPlayer.LocaleId) > 0 then
-				rawLocale = trimString(Players.LocalPlayer.LocaleId)
+				rawLocale = Players.LocalPlayer.LocaleId
 			end
 		end)
 	end
-	if #rawLocale == 0 and LocalizationService then
+	if #trimString(rawLocale) == 0 and LocalizationService then
 		pcall(function()
 			if type(LocalizationService.RobloxLocaleId) == "string" and #trimString(LocalizationService.RobloxLocaleId) > 0 then
-				rawLocale = trimString(LocalizationService.RobloxLocaleId)
+				rawLocale = LocalizationService.RobloxLocaleId
 			elseif type(LocalizationService.SystemLocaleId) == "string" and #trimString(LocalizationService.SystemLocaleId) > 0 then
-				rawLocale = trimString(LocalizationService.SystemLocaleId)
+				rawLocale = LocalizationService.SystemLocaleId
 			end
 		end)
 	end
-	if #rawLocale == 0 then
-		rawLocale = "en-us"
-	end
-	local shortCode = string.lower(string.sub(rawLocale, 1, 2))
-	if #shortCode < 2 then
+	local shortCode = string.lower(string.match(tostring(rawLocale or "en"), "^([a-zA-Z]+)") or "en")
+	if #shortCode == 0 then
 		shortCode = "en"
 	end
-	return shortCode, rawLocale
+	return shortCode, tostring(rawLocale or shortCode)
 end
 
 local function isCallableObject(obj)
@@ -872,6 +839,15 @@ local function loadQuickList()
 	State.selectedQuickIndex = math.clamp(State.selectedQuickIndex, 1, math.max(1, #State.quickList))
 end
 
+local function loadAnimeFeedback()
+	local decoded = decodeJson(readCacheFile(Config.AnimeFeedbackFile))
+	State.anime.feedbackMap = type(decoded) == "table" and decoded or {}
+end
+
+local function saveAnimeFeedback()
+	writeCacheFile(Config.AnimeFeedbackFile, encodeJson(State.anime.feedbackMap) or "{}")
+end
+
 local function addToQuickList(entry)
 	if State.unloaded or not entry then
 		return false
@@ -945,13 +921,14 @@ local function copyToClipboard(text, label)
 	end
 end
 
-local function translateTextAuto(source, localeId)
+local function autoTranslateText(source, localeId)
 	local text = tostring(source or "")
-	if isProtectedBrandOrToolName(text) then
-		return text
+	local trimmed = trimString(text)
+	if #trimmed == 0 or Config.ProtectedNames[trimmed] then
+		return nil
 	end
-	local targetLang = string.lower(string.sub(tostring(localeId or State.detectedLocale or "en"), 1, 2))
-	if #trimString(text) == 0 or targetLang == "en" then
+	local targetLang = tostring(localeId or State.detectedLocale or "en")
+	if targetLang == "en" then
 		return nil
 	end
 	local localeTable = Config.Translations[targetLang]
@@ -969,7 +946,7 @@ local function translateTextAuto(source, localeId)
 		local translated = type(decoded) == "table"
 			and type(decoded.responseData) == "table"
 			and decoded.responseData.translatedText
-		if type(translated) == "string" and #trimString(translated) > 0 and not isProtectedBrandOrToolName(translated) then
+		if type(translated) == "string" and #trimString(translated) > 0 then
 			State.translationCache[key] = translated
 			return translated
 		end
@@ -1022,7 +999,7 @@ local function updateStatusIndicator()
 	end
 	local execName = detectExecutorName()
 	local modeTag = State.search.stale and "Cache" or "Live"
-	safeCall(State.ui.window, "SetProfile", string.format("%s • %s • %s", execName, string.upper(State.detectedLocale), modeTag))
+	safeCall(State.ui.window, "SetProfile", string.format("%s • %s • %s", execName, tostring(State.currentTheme), modeTag))
 	if State.ui.tags.activeCount then
 		safeCall(State.ui.tags.activeCount, "Set", { text = "Active: " .. tostring(activeCount) })
 	end
@@ -1679,7 +1656,7 @@ local function sortResults(list, sortField)
 	return list
 end
 
-local function executeMultiProviderSearch(searchState, requestToken)
+local function executeMultiProviderSearch(searchState)
 	if State.unloaded then
 		return {}, 1, true, "Unloaded"
 	end
@@ -1702,28 +1679,38 @@ local function executeMultiProviderSearch(searchState, requestToken)
 		"LuaScripts",
 	}
 	local bucketResults = {}
-	local doneCount = 0
+	local doneFlags = {}
 
 	for idx, provName in ipairs(order) do
+		bucketResults[idx] = { list = {}, pages = 1, tag = provName }
+		doneFlags[idx] = false
 		task.spawn(function()
 			local fn = ProviderFetchers[provName]
-			if fn and not State.unloaded and requestToken == State.search.requestToken then
+			if fn and not State.unloaded then
 				local ok, subList, subPages, subTag = pcall(fn, searchState)
 				if ok and type(subList) == "table" then
 					bucketResults[idx] = { list = subList, pages = tonumber(subPages) or 1, tag = tostring(subTag or provName) }
 				else
 					bucketResults[idx] = { list = {}, pages = 1, tag = provName .. ": err" }
 				end
-			else
-				bucketResults[idx] = { list = {}, pages = 1, tag = provName }
 			end
-			doneCount += 1
+			doneFlags[idx] = true
 		end)
 	end
 
 	local waitStart = os.clock()
-	while doneCount < #order and (os.clock() - waitStart) < 4 and not State.unloaded and requestToken == State.search.requestToken do
-		task.wait(0.03)
+	while (os.clock() - waitStart) < 5 and not State.unloaded do
+		local allDone = true
+		for idx = 1, #order do
+			if not doneFlags[idx] then
+				allDone = false
+				break
+			end
+		end
+		if allDone then
+			break
+		end
+		task.wait(0.05)
 	end
 
 	local merged = {}
@@ -1747,7 +1734,85 @@ local function executeMultiProviderSearch(searchState, requestToken)
 end
 
 -- ============================================================================
--- 6. TABS: SEARCH, dev-murder-console, TOOLS & SPIES, QUICK LIST, SETTINGS
+-- 6. ANIME LIST ENGINE (EXTERNAL JIKAN API + RANKINGS/RANDOM + FEEDBACK)
+-- ============================================================================
+local function normalizeAnimeEntry(raw)
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local malId = tonumber(raw.mal_id) or 0
+	local title = trimString(tostring(raw.title or raw.title_english or "Unknown Anime"))
+	if #title == 0 then
+		return nil
+	end
+	local score = tonumber(raw.score)
+	local episodes = raw.episodes and tostring(raw.episodes) or "?"
+	local status = tostring(raw.status or "Unknown")
+	local rank = raw.rank and ("#" .. tostring(raw.rank)) or "N/A"
+	local favorites = tonumber(raw.favorites) or 0
+	local synopsis = truncateLabel(tostring(raw.synopsis or "No synopsis available."), 160)
+
+	return {
+		id = tostring(malId > 0 and malId or title),
+		title = title,
+		score = score and string.format("%.2f", score) or "N/A",
+		episodes = episodes,
+		status = status,
+		rank = rank,
+		favorites = favorites,
+		synopsis = synopsis,
+	}
+end
+
+local function fetchAnimeListFromApi(queryStr, categoryChoice)
+	local q = trimString(tostring(queryStr or ""))
+	local cat = tostring(categoryChoice or "Top Anime")
+
+	if cat == "Random Anime" then
+		local ok, body = httpGetRaw(Config.JikanBaseUrl .. "/random/anime")
+		if not ok then
+			return {}, "Anime API: err"
+		end
+		local decoded = decodeJson(body)
+		local single = type(decoded) == "table" and decoded.data
+		local norm = normalizeAnimeEntry(single)
+		return norm and { norm } or {}, "Jikan Random: OK"
+	end
+
+	local url
+	if #q > 0 then
+		url = string.format("%s/anime?q=%s&limit=12&sfw=true", Config.JikanBaseUrl, urlEncode(q))
+	elseif cat == "Most Popular" then
+		url = Config.JikanBaseUrl .. "/top/anime?filter=bypopularity&limit=12"
+	elseif cat == "Top Favorites" then
+		url = Config.JikanBaseUrl .. "/top/anime?filter=favorite&limit=12"
+	else
+		url = Config.JikanBaseUrl .. "/top/anime?limit=12"
+	end
+
+	local ok, body = httpGetRaw(url)
+	if not ok then
+		return {}, "Anime API: err"
+	end
+	local decoded = decodeJson(body)
+	local list = (type(decoded) == "table" and type(decoded.data) == "table") and decoded.data or {}
+	local out = {}
+	for _, r in ipairs(list) do
+		local norm = normalizeAnimeEntry(r)
+		if norm then
+			table.insert(out, norm)
+		end
+	end
+	if cat == "Top Favorites" then
+		table.sort(out, function(a, b)
+			return (tonumber(a.favorites) or 0) > (tonumber(b.favorites) or 0)
+		end)
+	end
+	return out, string.format("Jikan (%s): %d", cat, #out)
+end
+
+-- ============================================================================
+-- 7. TABS: SEARCH, dev-murder-console (+ SCANNER), TOOLS & SPIES, QUICK LIST, ANIME LIST, SETTINGS
 -- ============================================================================
 local function createScriptCard(parentTab, entry, prefix)
 	local id = tostring(entry.id or entry.title)
@@ -1991,7 +2056,7 @@ fetchAndRenderUnifiedSearch = function(opts)
 	end
 
 	task.spawn(function()
-		local scripts, totalPages, stale, label = executeMultiProviderSearch(State.search, token)
+		local scripts, totalPages, stale, label = executeMultiProviderSearch(State.search)
 		if State.unloaded or token ~= State.search.requestToken then
 			return
 		end
@@ -2121,7 +2186,7 @@ local function buildDevMurderConsoleTab(window)
 	})
 	State.ui.elements.mainConsole = consolePanel
 
-	-- 1) Loadstring / code input FIRST (avoids reflow above require)
+	-- Loadstring input above require() input to avoid vertical reflow
 	local loadStringDraft = ""
 	local loadStringInput = tab:CreateInput({
 		name = "Loadstring / Code",
@@ -2159,7 +2224,6 @@ local function buildDevMurderConsoleTab(window)
 		end,
 	})
 
-	-- 2) Dedicated require() bar BELOW the loadstring bar
 	local requireDraft = ""
 	local requireInput = tab:CreateInput({
 		name = "require() Path",
@@ -2181,7 +2245,6 @@ local function buildDevMurderConsoleTab(window)
 		end,
 	})
 
-	-- 3) Visible Remote & Module Scanner section below
 	tab:CreateDivider({ text = "Remote & Module Scanner" })
 	local scannerStatus = tab:CreateText({
 		name = "Scanner Status",
@@ -2222,7 +2285,7 @@ local function buildToolsAndSpiesTab(window)
 	State.ui.tabs.tools = tab
 
 	tab:CreateText({
-		name = "Tools & Spies",
+		name = "Tools & Remote Spies",
 		text = "Infinity Yield, Fling R6, Fling R15, Cobalt, Hydro / Hydroxide, SimpleSpy.",
 	})
 
@@ -2378,6 +2441,180 @@ local function buildQuickListTab(window)
 	State.ui.refreshQuickUI = refreshQuickListTab
 end
 
+local function buildAnimeListTab(window)
+	local tab = window:CreateTab({ name = "Anime List", icon = Config.Icons.Search })
+	State.ui.tabs.anime = tab
+
+	local statusText = tab:CreateText({
+		name = "Anime Feed",
+		text = "Ready • Jikan API",
+	})
+
+	local animeSearchDraft = State.anime.query
+	local animeSearchInput = tab:CreateInput({
+		name = "Search Anime",
+		value = State.anime.query,
+		placeholder = "Anime name...",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(text)
+			animeSearchDraft = trimString(tostring(text or ""))
+			State.anime.query = animeSearchDraft
+			if refreshAnimeListTab then
+				refreshAnimeListTab()
+			end
+		end,
+	})
+
+	tab:CreateDropdown({
+		name = "Ranking / Mode",
+		options = { "Top Anime", "Most Popular", "Top Favorites", "Random Anime" },
+		value = State.anime.category,
+		forgetState = true,
+		callback = function(selected)
+			State.anime.category = extractDropdownChoice(selected, "Top Anime")
+			if refreshAnimeListTab then
+				refreshAnimeListTab()
+			end
+		end,
+	})
+
+	local animeDropdown = tab:CreateDropdown({
+		name = "Anime Results",
+		options = { "None" },
+		value = "None",
+		forgetState = true,
+		callback = function(selected)
+			local label = extractDropdownChoice(selected, "")
+			local idx = tonumber(string.match(label, "^(%d+)%."))
+			if idx and idx >= 1 and idx <= #State.anime.items then
+				State.anime.selectedIndex = idx
+				local chosen = State.anime.items[idx]
+				if chosen and State.anime.feedbackMap[chosen.id] then
+					State.anime.currentFeedback = tostring(State.anime.feedbackMap[chosen.id])
+				end
+				if refreshAnimeListTab then
+					refreshAnimeListTab(true)
+				end
+			end
+		end,
+	})
+
+	local detailsText = tab:CreateText({
+		name = "Anime Details",
+		text = "Score: N/A | Episodes: ? | Rank: N/A",
+	})
+
+	local feedbackInput = tab:CreateInput({
+		name = "Feedback / Status",
+		value = State.anime.currentFeedback,
+		placeholder = "Watching • 9/10...",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(text)
+			State.anime.currentFeedback = tostring(text or "")
+		end,
+	})
+
+	local actionRow = tab:CreateGroup({ direction = "row" })
+	actionRow:CreateButton({
+		name = "Search / Refresh",
+		callback = function()
+			State.anime.query = trimString(readInputSafe(animeSearchInput, animeSearchDraft))
+			if refreshAnimeListTab then
+				refreshAnimeListTab()
+			end
+		end,
+	})
+	actionRow:CreateButton({
+		name = "Copy Name",
+		callback = function()
+			local current = State.anime.items[State.anime.selectedIndex]
+			if current then
+				copyToClipboard(current.title, current.title)
+			end
+		end,
+	})
+	actionRow:CreateButton({
+		name = "Save Feedback",
+		callback = function()
+			local current = State.anime.items[State.anime.selectedIndex]
+			if current then
+				local fb = trimString(readInputSafe(feedbackInput, State.anime.currentFeedback))
+				State.anime.currentFeedback = fb
+				State.anime.feedbackMap[current.id] = fb
+				saveAnimeFeedback()
+				safeToast("Feedback Saved", current.title, 2, Config.Icons.Check)
+				if refreshAnimeListTab then
+					refreshAnimeListTab(true)
+				end
+			end
+		end,
+	})
+
+	local listConsole = tab:CreateConsole({
+		name = "Anime Rankings & Scores",
+		text = "-- Loading...",
+		height = 140,
+		follow = false,
+	})
+
+	refreshAnimeListTab = function(skipFetch)
+		if State.unloaded or State.anime.isLoading then
+			return
+		end
+		if not skipFetch then
+			State.anime.isLoading = true
+			safeCall(statusText, "Set", "Loading from Jikan API...")
+			task.spawn(function()
+				local list, tag = fetchAnimeListFromApi(State.anime.query, State.anime.category)
+				State.anime.isLoading = false
+				if State.unloaded then
+					return
+				end
+				State.anime.items = list or {}
+				State.anime.selectedIndex = math.clamp(State.anime.selectedIndex, 1, math.max(1, #State.anime.items))
+				safeCall(statusText, "Set", tostring(tag or "Updated"))
+				refreshAnimeListTab(true)
+			end)
+			return
+		end
+
+		State.anime.selectedIndex = math.clamp(State.anime.selectedIndex, 1, math.max(1, #State.anime.items))
+		local opts = {}
+		local lines = {}
+		for i, item in ipairs(State.anime.items) do
+			local savedFb = State.anime.feedbackMap[item.id]
+			local fbTag = savedFb and (" | FB: " .. truncateLabel(savedFb, 20)) or ""
+			table.insert(opts, string.format("%d. %s", i, truncateLabel(item.title, 26)))
+			table.insert(lines, string.format("%d. %s — Score: %s | Ep: %s | Rank: %s%s", i, truncateLabel(item.title, 28), item.score, item.episodes, item.rank, fbTag))
+		end
+		if #opts == 0 then
+			opts = { "None" }
+			lines = { "-- No anime results found." }
+		end
+
+		safeCall(animeDropdown, "Refresh", opts)
+		safeCall(animeDropdown, "Set", opts[State.anime.selectedIndex] or opts[1], true)
+
+		local cur = State.anime.items[State.anime.selectedIndex]
+		if cur then
+			local savedFb = State.anime.feedbackMap[cur.id] or "None"
+			safeCall(detailsText, "SetTitle", truncateLabel(cur.title, 36))
+			safeCall(detailsText, "Set", string.format("Score: %s | Ep: %s | Rank: %s | FB: %s\n%s", cur.score, cur.episodes, cur.rank, truncateLabel(savedFb, 28), cur.synopsis))
+		else
+			safeCall(detailsText, "SetTitle", "Anime Details")
+			safeCall(detailsText, "Set", "No anime selected.")
+		end
+		safeCall(listConsole, "Set", table.concat(lines, "\n"))
+	end
+
+	State.ui.refreshAnimeUI = refreshAnimeListTab
+	task.defer(function()
+		refreshAnimeListTab(false)
+	end)
+end
+
 local function executeKillSwitch()
 	if State.unloaded then
 		return
@@ -2421,8 +2658,8 @@ local function buildSettingsAndCreditsTab(window)
 	State.ui.tabs.settings = tab
 
 	tab:CreateText({
-		name = "Auto Locale Detection",
-		text = string.format("Detected Locale: %s (%s)", string.upper(State.detectedLocale), tostring(State.detectedRawLocale)),
+		name = "Auto Locale Translation",
+		text = "Detected locale: " .. tostring(State.detectedLocale) .. " (Protected: Dev-Murder Explorer, DM-Archive)",
 	})
 
 	tab:CreateDropdown({
@@ -2510,16 +2747,16 @@ local function buildSettingsAndCreditsTab(window)
 end
 
 -- ============================================================================
--- 7. INITIALIZATION
+-- 8. INITIALIZATION
 -- ============================================================================
 local function initializeHub()
 	math.randomseed(os.clock() * 1e6 + tick())
+	local shortLocale = detectDeviceOrRobloxLocale()
+	State.detectedLocale = shortLocale
+
 	loadQuickList()
 	loadProviderKeys()
-
-	local shortLocale, rawLocale = detectDeviceAndRobloxLocale()
-	State.detectedLocale = shortLocale
-	State.detectedRawLocale = rawLocale
+	loadAnimeFeedback()
 
 	local rfOk, Rayfield = pcall(function()
 		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
@@ -2536,12 +2773,12 @@ local function initializeHub()
 			theme = Config.DefaultTheme,
 			translations = Config.Translations,
 			translator = function(source, localeId)
-				return translateTextAuto(source, localeId or State.detectedLocale)
+				return autoTranslateText(source, localeId or State.detectedLocale)
 			end,
 			icon = Config.Icons.Configs,
 			fallbackFont = Enum.Font.Gotham,
 			sidebarLayout = true,
-			profile = detectExecutorName() .. " • " .. string.upper(State.detectedLocale),
+			profile = detectExecutorName() .. " • " .. Config.DefaultTheme,
 			showName = Config.CollapsedPillName,
 			showIcon = Config.Icons.Configs,
 			configuration = {
@@ -2556,9 +2793,9 @@ local function initializeHub()
 	end
 	State.ui.window = window
 
-	pcall(function()
+	if State.detectedLocale ~= "en" then
 		safeCall(window, "SetLocale", State.detectedLocale)
-	end)
+	end
 
 	pcall(function()
 		local parentTarget = getUiParent()
@@ -2606,6 +2843,7 @@ local function initializeHub()
 	buildDevMurderConsoleTab(window)
 	buildToolsAndSpiesTab(window)
 	buildQuickListTab(window)
+	buildAnimeListTab(window)
 	buildSettingsAndCreditsTab(window)
 
 	if refreshQuickListTab then
