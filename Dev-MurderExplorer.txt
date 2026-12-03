@@ -1,0 +1,2618 @@
+--[[
+	Dev-Murder Explorer (Minimized: DM-Archive)
+	Rayfield Gen2 Single-File Script
+	- Automatic Locale Detection (Roblox / Device) with Protected Brand/Tool Names
+	- 9 Providers: ScriptBlox, RScripts, RBLXScripts, WeAreDevs, Pastebin, GitHub Raw, Local Archive, BloxScriptHub, LuaScripts
+	- Full Script Teardown + LocalPlayer Character Reset & Rebuild
+	- dev-murder-console (loadstring/code input above, require() below, log isolation, visible Remote/Module scanner)
+	- Tools & Spies (Infinity Yield, Fling R6, Fling R15, Cobalt, Hydro/Hydroxide, SimpleSpy)
+	- Persistent Quick List with Quick List + on every entry
+]]
+
+-- ============================================================================
+-- 1. SAFE SERVICE ACCESS & CONFIGURATION
+-- ============================================================================
+local function safeGetService(serviceName)
+	local okSvc, svc = pcall(function()
+		return game:GetService(serviceName)
+	end)
+	if not okSvc or not svc then
+		return nil
+	end
+	if type(cloneref) == "function" then
+		local okClone, cloned = pcall(cloneref, svc)
+		if okClone and cloned then
+			return cloned
+		end
+	end
+	return svc
+end
+
+local HttpService = safeGetService("HttpService")
+local Players = safeGetService("Players")
+local LogService = safeGetService("LogService")
+local ReplicatedStorage = safeGetService("ReplicatedStorage")
+local LocalizationService = safeGetService("LocalizationService")
+
+local Config = {
+	HubName = "Dev-Murder Explorer",
+	HubSubtitle = "9 Providers • dev-murder-console • Tools",
+	CollapsedPillName = "DM-Archive",
+	Version = "v3.6.0-autolocale",
+	DefaultTheme = "frost",
+	Themes = { "default", "cobalt", "ember", "amethyst", "frost", "rose" },
+	Icons = {
+		Close = 83277910885129,
+		Settings = 129180860773723,
+		Search = 100604009889706,
+		Check = 125626312718314,
+		Configs = 125823673784681,
+		Rayfield = 80387863064905,
+	},
+	ConfigFileName = "DevMurderExplorer",
+	CacheFolder = "DM_Archive_Cache",
+	QuickExecFile = "DM_Archive_Cache/quick_list.json",
+	SecureFlagFile = "DM_Archive_Cache/rayfield_secure.flag",
+	ProviderKeysFile = "DM_Archive_Cache/provider_keys.json",
+	ScriptsPageSize = 15,
+	MinPageSize = 5,
+	MaxPageSize = 20,
+	GuiPrefix = "DM_",
+	MaxConsoleLines = 300,
+	TranslateApiUrl = "https://api.mymemory.translated.net/get",
+	ProtectedNames = {
+		"Dev-Murder Explorer",
+		"DM-Archive",
+		"dev-murder-console",
+		"Tools & Spies",
+		"Quick List",
+		"Quick List +",
+		"Infinity Yield",
+		"Fling R6",
+		"Fling R15",
+		"Cobalt",
+		"Hydro / Hydroxide",
+		"SimpleSpy",
+		"ScriptBlox",
+		"RScripts",
+		"RBLXScripts",
+		"WeAreDevs",
+		"Pastebin",
+		"GitHub Raw",
+		"Local Archive",
+		"BloxScriptHub",
+		"LuaScripts",
+	},
+	Credits = {
+		Author = "Custom Build",
+		Contributors = "ScriptBlox, RScripts, RBLXScripts, WeAreDevs, Pastebin, GitHub, Local Archive, BloxScriptHub, LuaScripts",
+		Notes = "Dev-Murder Explorer (DM-Archive) with automatic Roblox/device locale detection, protected brand/tool names, 9-provider search, dev-murder-console, visible remote/module scanner, Tools & Spies, and Quick List.",
+	},
+	Providers = {
+		"All Providers (9)",
+		"ScriptBlox",
+		"RScripts",
+		"RBLXScripts",
+		"WeAreDevs",
+		"Pastebin",
+		"GitHub Raw",
+		"Local Archive",
+		"BloxScriptHub",
+		"LuaScripts",
+	},
+	Translations = {
+		it = {
+			["Search Query"] = "Query di ricerca",
+			["Provider"] = "Distributore",
+			["Key Filter"] = "Filtro chiave",
+			["All Scripts"] = "Tutti gli script",
+			["No-Key Only"] = "Solo senza chiave",
+			["Key Only"] = "Solo con chiave",
+			["Strict Match"] = "Corrispondenza esatta",
+			["Verified Only"] = "Solo verificati",
+			["Exclude Patched"] = "Escludi patchati",
+			["Universal Only"] = "Solo universali",
+			["Current Game"] = "Gioco attuale",
+			["Search / Refresh"] = "Cerca / Aggiorna",
+			["Clear Search"] = "Svuota ricerca",
+			["Close External GUIs"] = "Chiudi GUI esterne",
+			["< Prev Page"] = "< Pagina prec.",
+			["Next Page >"] = "Pagina succ. >",
+			["Sort By"] = "Ordina per",
+			["Theme"] = "Tema",
+			["Items Per Page"] = "Elementi per pagina",
+			["Toggle Visibility"] = "Mostra / Nascondi",
+			["Execute"] = "Esegui",
+			["Stop & Reset"] = "Ferma e Resetta",
+			["Copy Code"] = "Copia codice",
+			["Remove"] = "Rimuovi",
+			["Scan Now"] = "Scansiona ora",
+			["Run Code"] = "Esegui codice",
+			["Clear Log"] = "Pulisci log",
+			["Isolate Logs"] = "Isola log",
+			["Full Char Reset"] = "Reset completo PG",
+		},
+		es = {
+			["Search Query"] = "Consulta de búsqueda",
+			["Execute"] = "Ejecutar",
+			["Stop & Reset"] = "Detener y Reiniciar",
+			["Copy Code"] = "Copiar código",
+			["Remove"] = "Eliminar",
+			["Scan Now"] = "Escanear ahora",
+			["Run Code"] = "Ejecutar código",
+			["Clear Log"] = "Limpiar registro",
+			["Isolate Logs"] = "Aislar registros",
+			["Full Char Reset"] = "Reinicio completo PG",
+		},
+		fr = {
+			["Search Query"] = "Requête",
+			["Execute"] = "Exécuter",
+			["Stop & Reset"] = "Arrêter et Réinitialiser",
+			["Copy Code"] = "Copier le code",
+			["Remove"] = "Supprimer",
+			["Scan Now"] = "Scanner maintenant",
+			["Run Code"] = "Exécuter le code",
+			["Clear Log"] = "Effacer le journal",
+			["Isolate Logs"] = "Isoler les journaux",
+			["Full Char Reset"] = "Réinitialisation PG",
+		},
+		de = {
+			["Search Query"] = "Suchanfrage",
+			["Execute"] = "Ausführen",
+			["Stop & Reset"] = "Stoppen & Zurücksetzen",
+			["Copy Code"] = "Code kopieren",
+			["Remove"] = "Entfernen",
+			["Scan Now"] = "Jetzt scannen",
+			["Run Code"] = "Code ausführen",
+			["Clear Log"] = "Protokoll leeren",
+			["Isolate Logs"] = "Protokolle isolieren",
+			["Full Char Reset"] = "Vollständiger PG-Reset",
+		},
+	},
+}
+
+-- Must be set before loading Rayfield Gen2 (Secure Mode)
+pcall(function()
+	if type(isfile) == "function" and type(readfile) == "function" and type(getgenv) == "function" then
+		if isfile(Config.SecureFlagFile) and tostring(readfile(Config.SecureFlagFile)) == "1" then
+			getgenv().RAYFIELD_SECURE = true
+		end
+	end
+end)
+
+-- ============================================================================
+-- 2. PRESETS & STATE
+-- ============================================================================
+local LocalArchiveScripts = {
+	{
+		id = "loc-001",
+		provider = "Local Archive",
+		title = "Universal Camera & FOV Utility",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "free",
+		views = 0,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'local cam = workspace.CurrentCamera\nif cam then cam.FieldOfView = 90 end\nprint("[DM-Archive] Camera FOV set to 90")',
+	},
+	{
+		id = "loc-002",
+		provider = "Local Archive",
+		title = "LocalPlayer Speed & Jump Helper",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "free",
+		views = 0,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'local lp = game:GetService("Players").LocalPlayer\nlocal hum = lp and lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")\nif hum then hum.WalkSpeed = 24; hum.JumpPower = 60 end',
+	},
+}
+
+local ToolsAndSpiesEntries = {
+	{
+		id = "tool-iy",
+		provider = "Tools & Spies",
+		title = "Infinity Yield",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "admin",
+		views = 999999,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()',
+	},
+	{
+		id = "tool-fling-r6",
+		provider = "Tools & Spies",
+		title = "Fling R6",
+		game = "Universal R6",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "fling-r6",
+		views = 250000,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = [[
+local lp = game:GetService("Players").LocalPlayer
+local char = lp and lp.Character
+local root = char and char:FindFirstChild("HumanoidRootPart")
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+if not root or not hum then return end
+local bav = Instance.new("BodyAngularVelocity")
+bav.Name = "DM_FlingR6"
+bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+bav.AngularVelocity = Vector3.new(0, 9999, 0)
+bav.Parent = root
+hum.PlatformStand = true
+task.delay(2.5, function()
+	pcall(function() bav:Destroy() end)
+	pcall(function() hum.PlatformStand = false end)
+end)
+]],
+	},
+	{
+		id = "tool-fling-r15",
+		provider = "Tools & Spies",
+		title = "Fling R15",
+		game = "Universal R15",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "fling-r15",
+		views = 240000,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = [[
+local lp = game:GetService("Players").LocalPlayer
+local char = lp and lp.Character
+local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso"))
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+if not root or not hum then return end
+local att0 = Instance.new("Attachment", root)
+local av = Instance.new("AngularVelocity")
+av.Name = "DM_FlingR15"
+av.Attachment0 = att0
+av.MaxTorque = math.huge
+av.AngularVelocity = Vector3.new(0, 8500, 0)
+av.Parent = root
+task.delay(2.5, function()
+	pcall(function() av:Destroy() end)
+	pcall(function() att0:Destroy() end)
+end)
+]],
+	},
+	{
+		id = "tool-cobalt",
+		provider = "Tools & Spies",
+		title = "Cobalt",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "remote-spy",
+		views = 180000,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'loadstring(game:HttpGet("https://github.com/notpooff/cobalt/raw/main/loader.luau"))()',
+	},
+	{
+		id = "tool-hydro",
+		provider = "Tools & Spies",
+		title = "Hydro / Hydroxide",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "remote-spy",
+		views = 175000,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua"))()',
+	},
+	{
+		id = "tool-simplespy",
+		provider = "Tools & Spies",
+		title = "SimpleSpy",
+		game = "Universal",
+		isUniversal = true,
+		keyRequired = false,
+		isPatched = false,
+		status = "Working",
+		verified = true,
+		scriptType = "remote-spy",
+		views = 320000,
+		likes = nil,
+		hasSourceLikes = false,
+		loadstring = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/exxtremestuffs/SimpleSpySource/master/SimpleSpy.lua"))()',
+	},
+}
+
+local State = {
+	unloaded = false,
+	currentTheme = Config.DefaultTheme,
+	detectedLocale = "en",
+	detectedRawLocale = "en-us",
+	pageSize = Config.ScriptsPageSize,
+	consolePaused = false,
+	isolateConsoleLogs = true,
+	suppressLogEcho = false,
+	isResettingCharacter = false,
+
+	activeScripts = {},
+	trackedGuis = {},
+	hubGuis = {},
+	connections = {},
+
+	quickList = {},
+	selectedQuickIndex = 1,
+
+	resolvedSourceCache = {},
+	translationCache = {},
+
+	providerKeys = {
+		rscriptsApiKey = "",
+		rblxscriptsApiKey = "",
+	},
+
+	search = {
+		query = "",
+		provider = "All Providers (9)",
+		page = 1,
+		totalPages = 1,
+		mode = "all",
+		sortBy = "accuracy",
+		strict = false,
+		verifiedOnly = false,
+		excludePatched = false,
+		universalOnly = false,
+		currentGameOnly = false,
+		isLoading = false,
+		stale = true,
+		sourceLabel = "Ready",
+		lastResults = {},
+		requestToken = 0,
+	},
+
+	console = {
+		lines = {},
+		lastRequireResult = nil,
+		scannedItems = {},
+	},
+
+	ui = {
+		rayfield = nil,
+		window = nil,
+		tabs = {
+			search = nil,
+			console = nil,
+			tools = nil,
+			quick = nil,
+			settings = nil,
+		},
+		tags = {},
+		elements = {},
+		dynamic = {
+			search = nil,
+		},
+		refreshQuickUI = nil,
+	},
+}
+
+-- Forward declarations
+local appendConsoleLine
+local stopAndResetScript
+local performExecute
+local fetchAndRenderUnifiedSearch
+local refreshQuickListTab
+
+-- ============================================================================
+-- 3. CORE HELPERS, AUTO LOCALE & PROTECTED NAMES
+-- ============================================================================
+local function trimString(s)
+	return (tostring(s or ""):match("^%s*(.-)%s*$")) or ""
+end
+
+local function truncateLabel(s, maxLen)
+	local str = trimString(tostring(s or ""))
+	local cap = tonumber(maxLen) or 42
+	if #str <= cap then
+		return str
+	end
+	return string.sub(str, 1, math.max(1, cap - 3)) .. "..."
+end
+
+local function isProtectedBrandOrToolName(text)
+	local raw = trimString(tostring(text or ""))
+	if #raw == 0 then
+		return true
+	end
+	for _, protected in ipairs(Config.ProtectedNames) do
+		if raw == protected or string.find(raw, protected, 1, true) ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+local function detectDeviceAndRobloxLocale()
+	local rawLocale = ""
+	if Players and Players.LocalPlayer then
+		pcall(function()
+			if type(Players.LocalPlayer.LocaleId) == "string" and #trimString(Players.LocalPlayer.LocaleId) > 0 then
+				rawLocale = trimString(Players.LocalPlayer.LocaleId)
+			end
+		end)
+	end
+	if #rawLocale == 0 and LocalizationService then
+		pcall(function()
+			if type(LocalizationService.RobloxLocaleId) == "string" and #trimString(LocalizationService.RobloxLocaleId) > 0 then
+				rawLocale = trimString(LocalizationService.RobloxLocaleId)
+			elseif type(LocalizationService.SystemLocaleId) == "string" and #trimString(LocalizationService.SystemLocaleId) > 0 then
+				rawLocale = trimString(LocalizationService.SystemLocaleId)
+			end
+		end)
+	end
+	if #rawLocale == 0 then
+		rawLocale = "en-us"
+	end
+	local shortCode = string.lower(string.sub(rawLocale, 1, 2))
+	if #shortCode < 2 then
+		shortCode = "en"
+	end
+	return shortCode, rawLocale
+end
+
+local function isCallableObject(obj)
+	local t = type(obj)
+	if t == "function" then
+		return true
+	end
+	if t == "table" then
+		local mt = getmetatable(obj)
+		return mt ~= nil and type(mt.__call) == "function"
+	end
+	return false
+end
+
+local function safeCall(obj, methodName, ...)
+	if obj == nil or type(methodName) ~= "string" then
+		return false, "Invalid object or method"
+	end
+	local method = nil
+	local hasProp = pcall(function()
+		method = obj[methodName]
+	end)
+	if not hasProp or not isCallableObject(method) then
+		return false, "Method '" .. methodName .. "' unavailable"
+	end
+	local args = { ... }
+	return pcall(function()
+		return method(obj, table.unpack(args))
+	end)
+end
+
+local function readInputSafe(inputHandle, fallback)
+	local val = fallback
+	if inputHandle then
+		pcall(function()
+			if type(inputHandle.value) == "string" then
+				val = inputHandle.value
+			end
+		end)
+	end
+	return tostring(val or "")
+end
+
+local function urlEncode(str)
+	local s = tostring(str or "")
+	if HttpService and type(HttpService.UrlEncode) == "function" then
+		local ok, encoded = pcall(function()
+			return HttpService:UrlEncode(s)
+		end)
+		if ok and type(encoded) == "string" then
+			return encoded
+		end
+	end
+	s = string.gsub(s, "\n", "\r\n")
+	s = string.gsub(s, "([^%w%-_%.~ ])", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end)
+	s = string.gsub(s, " ", "+")
+	return s
+end
+
+local function formatCompactNumber(num)
+	local n = tonumber(num)
+	if n == nil then
+		return "N/A"
+	end
+	local absN = math.abs(n)
+	local sign = n < 0 and "-" or ""
+	if absN >= 1e9 then
+		return string.format("%s%.1fB", sign, absN / 1e9)
+	elseif absN >= 1e6 then
+		return string.format("%s%.1fM", sign, absN / 1e6)
+	elseif absN >= 1e3 then
+		return string.format("%s%.1fK", sign, absN / 1e3)
+	end
+	return tostring(math.floor(n))
+end
+
+local function formatClockTime()
+	local ok, t = pcall(os.date, "%H:%M:%S")
+	return (ok and type(t) == "string") and t or "00:00:00"
+end
+
+local function generateInternalId()
+	local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	local parts = { Config.GuiPrefix }
+	for _ = 1, 10 do
+		local idx = math.random(1, #chars)
+		table.insert(parts, string.sub(chars, idx, idx))
+	end
+	return table.concat(parts)
+end
+
+local function extractDropdownChoice(selectedOrValue, fallback)
+	if type(selectedOrValue) == "table" then
+		if selectedOrValue[1] ~= nil then
+			return tostring(selectedOrValue[1])
+		end
+		return fallback
+	elseif selectedOrValue ~= nil then
+		return tostring(selectedOrValue)
+	end
+	return fallback
+end
+
+local function normalizeFilterModeChoice(choiceStr)
+	if choiceStr == "No-Key Only" then
+		return "keyless"
+	elseif choiceStr == "Key Only" then
+		return "key"
+	end
+	return "all"
+end
+
+local function filterModeToLabel(mode)
+	if mode == "keyless" then
+		return "No-Key Only"
+	elseif mode == "key" then
+		return "Key Only"
+	end
+	return "All Scripts"
+end
+
+local SortLabels = {
+	accuracy = "Accuracy",
+	views = "Views",
+	likeCount = "Likes",
+	createdAt = "Newest",
+	updatedAt = "Updated",
+}
+
+local SortChoiceToField = {
+	["Accuracy"] = "accuracy",
+	["Views"] = "views",
+	["Likes"] = "likeCount",
+	["Newest"] = "createdAt",
+	["Updated"] = "updatedAt",
+}
+
+local function normalizeSortField(choiceOrField, defaultField)
+	local raw = tostring(choiceOrField or "")
+	if SortChoiceToField[raw] then
+		return SortChoiceToField[raw]
+	end
+	if SortLabels[raw] then
+		return raw
+	end
+	return defaultField or "accuracy"
+end
+
+local function safeNotify(title, content, duration, icon)
+	if State.unloaded or not State.ui.window or State.ui.window.unloaded then
+		return
+	end
+	safeCall(State.ui.window, "Notify", {
+		title = tostring(title or "Notice"),
+		content = tostring(content or ""),
+		duration = tonumber(duration) or 4,
+		icon = icon,
+	})
+end
+
+local function safeToast(title, subtitle, duration, icon, position)
+	if State.unloaded or not State.ui.window or State.ui.window.unloaded then
+		return
+	end
+	safeCall(State.ui.window, "Toast", {
+		title = tostring(title or "Info"),
+		subtitle = subtitle and truncateLabel(subtitle, 36) or nil,
+		duration = tonumber(duration) or 2,
+		icon = icon,
+		position = position or "Top",
+	})
+end
+
+local function detectExecutorName()
+	local ok, name = pcall(function()
+		if type(identifyexecutor) == "function" then
+			local idName = identifyexecutor()
+			if type(idName) == "string" and #trimString(idName) > 0 then
+				return string.sub(trimString(idName), 1, 16)
+			end
+		end
+		if type(getexecutorname) == "function" then
+			local gName = getexecutorname()
+			if type(gName) == "string" and #trimString(gName) > 0 then
+				return string.sub(trimString(gName), 1, 16)
+			end
+		end
+		return "Executor"
+	end)
+	return (ok and name) or "Executor"
+end
+
+local function getUiParent()
+	if type(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			return hui
+		end
+	end
+	local coreGui = safeGetService("CoreGui")
+	if typeof(coreGui) == "Instance" then
+		return coreGui
+	end
+	if Players and Players.LocalPlayer then
+		local lp = Players.LocalPlayer
+		local pg = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 3)
+		if pg then
+			return pg
+		end
+	end
+	return workspace
+end
+
+local function getAllGuiContainers()
+	local containers = {}
+	local seen = {}
+	local function addContainer(obj)
+		if typeof(obj) == "Instance" and not seen[obj] then
+			seen[obj] = true
+			table.insert(containers, obj)
+		end
+	end
+	addContainer(getUiParent())
+	addContainer(safeGetService("CoreGui"))
+	if Players and Players.LocalPlayer then
+		addContainer(Players.LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+	end
+	return containers
+end
+
+local function registerConnection(conn)
+	if typeof(conn) == "RBXScriptConnection" then
+		table.insert(State.connections, conn)
+	end
+	return conn
+end
+
+local function registerHubGui(guiInstance, labelHint)
+	if typeof(guiInstance) == "Instance" and guiInstance:IsA("ScreenGui") then
+		if State.trackedGuis[guiInstance] then
+			State.trackedGuis[guiInstance] = nil
+		end
+		if State.hubGuis[guiInstance] then
+			return State.hubGuis[guiInstance].internalId
+		end
+		local internalId = generateInternalId()
+		pcall(function()
+			guiInstance.Name = internalId
+		end)
+		State.hubGuis[guiInstance] = {
+			internalId = internalId,
+			labelHint = labelHint or "HubGui",
+		}
+		return internalId
+	end
+	return nil
+end
+
+local function trackExternalGui(guiInstance, sourceTag, scriptId)
+	if State.unloaded then
+		return
+	end
+	if typeof(guiInstance) == "Instance" and guiInstance:IsA("ScreenGui") then
+		if State.hubGuis[guiInstance] then
+			return
+		end
+		State.trackedGuis[guiInstance] = {
+			source = sourceTag or "ExternalScript",
+			scriptId = scriptId,
+			trackedAt = os.clock(),
+		}
+	end
+end
+
+local function hasFileApi()
+	return type(writefile) == "function" and type(readfile) == "function"
+end
+
+local function ensureCacheFolder()
+	if type(makefolder) == "function" and type(isfolder) == "function" then
+		pcall(function()
+			if not isfolder(Config.CacheFolder) then
+				makefolder(Config.CacheFolder)
+			end
+		end)
+	end
+end
+
+local function writeCacheFile(path, content)
+	if not hasFileApi() or type(content) ~= "string" then
+		return false
+	end
+	ensureCacheFolder()
+	return pcall(writefile, path, content) == true
+end
+
+local function readCacheFile(path)
+	if not hasFileApi() then
+		return nil
+	end
+	if type(isfile) == "function" then
+		local existsOk, exists = pcall(isfile, path)
+		if not existsOk or not exists then
+			return nil
+		end
+	end
+	local ok, data = pcall(readfile, path)
+	return (ok and type(data) == "string") and data or nil
+end
+
+local function encodeJson(tbl)
+	if not HttpService then
+		return nil
+	end
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(tbl)
+	end)
+	return ok and encoded or nil
+end
+
+local function decodeJson(str)
+	if not HttpService or type(str) ~= "string" or #str == 0 then
+		return nil
+	end
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(str)
+	end)
+	return ok and decoded or nil
+end
+
+local function httpGetRaw(url, customHeaders)
+	if type(url) ~= "string" or #trimString(url) == 0 then
+		return false, "Invalid URL"
+	end
+	if type(request) == "function" then
+		local okReq, resp = pcall(function()
+			return request({
+				Url = url,
+				Method = "GET",
+				Headers = customHeaders or { ["User-Agent"] = "Mozilla/5.0" },
+			})
+		end)
+		if okReq and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 0 then
+			return true, resp.Body
+		end
+	end
+	if not customHeaders and type(game.HttpGet) == "function" then
+		local ok, body = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and type(body) == "string" and #body > 0 then
+			return true, body
+		end
+	end
+	if HttpService then
+		local okHttp, body = pcall(function()
+			return HttpService:GetAsync(url, false, customHeaders)
+		end)
+		if okHttp and type(body) == "string" and #body > 0 then
+			return true, body
+		end
+	end
+	return false, "HTTP request failed"
+end
+
+local function loadProviderKeys()
+	local decoded = decodeJson(readCacheFile(Config.ProviderKeysFile))
+	if type(decoded) == "table" then
+		State.providerKeys.rscriptsApiKey = tostring(decoded.rscriptsApiKey or "")
+		State.providerKeys.rblxscriptsApiKey = tostring(decoded.rblxscriptsApiKey or "")
+	end
+end
+
+local function saveProviderKeys()
+	writeCacheFile(Config.ProviderKeysFile, encodeJson(State.providerKeys) or "{}")
+end
+
+local function saveQuickList()
+	writeCacheFile(Config.QuickExecFile, encodeJson(State.quickList) or "[]")
+end
+
+local function loadQuickList()
+	local decoded = decodeJson(readCacheFile(Config.QuickExecFile))
+	State.quickList = type(decoded) == "table" and decoded or {}
+	State.selectedQuickIndex = math.clamp(State.selectedQuickIndex, 1, math.max(1, #State.quickList))
+end
+
+local function addToQuickList(entry)
+	if State.unloaded or not entry then
+		return false
+	end
+	local entryId = tostring(entry.id or entry.title)
+	for _, item in ipairs(State.quickList) do
+		if tostring(item.id or item.title) == entryId then
+			safeToast("Already in Quick List", entry.title, 2, Config.Icons.Configs)
+			return false
+		end
+	end
+	local copyItem = {
+		id = entryId,
+		provider = tostring(entry.provider or "Source"),
+		title = tostring(entry.title or "Script"),
+		game = tostring(entry.game or "Universal"),
+		isUniversal = entry.isUniversal == true,
+		keyRequired = entry.keyRequired == true,
+		isPatched = entry.isPatched == true,
+		status = tostring(entry.status or "Working"),
+		verified = entry.verified == true,
+		scriptType = tostring(entry.scriptType or "free"),
+		views = tonumber(entry.views) or 0,
+		likes = entry.likes,
+		hasSourceLikes = entry.hasSourceLikes == true,
+		loadstring = tostring(entry.loadstring or ""),
+	}
+	table.insert(State.quickList, copyItem)
+	State.selectedQuickIndex = #State.quickList
+	saveQuickList()
+	if refreshQuickListTab then
+		refreshQuickListTab()
+	end
+	safeToast("Added to Quick List", copyItem.title, 2, Config.Icons.Check)
+	return true
+end
+
+local function removeFromQuickListAt(index)
+	if State.unloaded then
+		return false
+	end
+	if index >= 1 and index <= #State.quickList then
+		table.remove(State.quickList, index)
+		State.selectedQuickIndex = math.clamp(State.selectedQuickIndex, 1, math.max(1, #State.quickList))
+		saveQuickList()
+		if refreshQuickListTab then
+			refreshQuickListTab()
+		end
+		return true
+	end
+	return false
+end
+
+local function copyToClipboard(text, label)
+	local ok, err = pcall(function()
+		if type(setclipboard) == "function" then
+			setclipboard(tostring(text or ""))
+		else
+			error("setclipboard unavailable on this executor")
+		end
+	end)
+	if State.unloaded or not State.ui.window then
+		return false
+	end
+	if ok then
+		safeToast("Copied", label or "Clipboard updated", 2, Config.Icons.Check)
+		return true
+	else
+		safeNotify("Copy Notice", tostring(err), 4)
+		return false
+	end
+end
+
+local function translateTextAuto(source, localeId)
+	local text = tostring(source or "")
+	if isProtectedBrandOrToolName(text) then
+		return text
+	end
+	local targetLang = string.lower(string.sub(tostring(localeId or State.detectedLocale or "en"), 1, 2))
+	if #trimString(text) == 0 or targetLang == "en" then
+		return nil
+	end
+	local localeTable = Config.Translations[targetLang]
+	if type(localeTable) == "table" and type(localeTable[text]) == "string" then
+		return localeTable[text]
+	end
+	local key = targetLang .. "::" .. text
+	if State.translationCache[key] ~= nil then
+		return State.translationCache[key]
+	end
+	local url = string.format("%s?q=%s&langpair=en|%s", Config.TranslateApiUrl, urlEncode(text), urlEncode(targetLang))
+	local ok, body = httpGetRaw(url)
+	if ok and type(body) == "string" then
+		local decoded = decodeJson(body)
+		local translated = type(decoded) == "table"
+			and type(decoded.responseData) == "table"
+			and decoded.responseData.translatedText
+		if type(translated) == "string" and #trimString(translated) > 0 and not isProtectedBrandOrToolName(translated) then
+			State.translationCache[key] = translated
+			return translated
+		end
+	end
+	State.translationCache[key] = text
+	return text
+end
+
+-- ============================================================================
+-- 4. FULL CHARACTER RESET & SCRIPT TEARDOWN
+-- ============================================================================
+local function closeScriptGuis(scriptId)
+	local closedCount = 0
+	local sid = tostring(scriptId or "")
+	for gui, info in pairs(State.trackedGuis) do
+		if info and tostring(info.scriptId or "") == sid then
+			pcall(function()
+				if typeof(gui) == "Instance" then
+					gui:Destroy()
+					closedCount += 1
+				end
+			end)
+			State.trackedGuis[gui] = nil
+		end
+	end
+	return closedCount
+end
+
+local function closeAllExternalGuis()
+	local closedCount = 0
+	for gui, _ in pairs(State.trackedGuis) do
+		pcall(function()
+			if typeof(gui) == "Instance" then
+				gui:Destroy()
+				closedCount += 1
+			end
+		end)
+		State.trackedGuis[gui] = nil
+	end
+	return closedCount
+end
+
+local function updateStatusIndicator()
+	if State.unloaded or not State.ui.window or State.ui.window.unloaded then
+		return
+	end
+	local activeCount = 0
+	for _ in pairs(State.activeScripts) do
+		activeCount += 1
+	end
+	local execName = detectExecutorName()
+	local modeTag = State.search.stale and "Cache" or "Live"
+	safeCall(State.ui.window, "SetProfile", string.format("%s • %s • %s", execName, string.upper(State.detectedLocale), modeTag))
+	if State.ui.tags.activeCount then
+		safeCall(State.ui.tags.activeCount, "Set", { text = "Active: " .. tostring(activeCount) })
+	end
+	if State.ui.tags.pageTag then
+		safeCall(State.ui.tags.pageTag, "Set", { text = string.format("Pg %d/%d", State.search.page, State.search.totalPages) })
+	end
+end
+
+local function syncScriptToggleHandles(scriptId, runningState)
+	local sid = tostring(scriptId or "")
+	local isRunning = (runningState == true)
+	local dyn = State.ui.dynamic and State.ui.dynamic.search
+	if dyn and type(dyn.cards) == "table" then
+		for _, card in ipairs(dyn.cards) do
+			if card and card.entry and tostring(card.entry.id or card.entry.title) == sid and card.toggle then
+				safeCall(card.toggle, "Set", isRunning, true)
+			end
+		end
+	end
+end
+
+local function resetLocalPlayerCharacter(reasonTag)
+	local lp = Players and Players.LocalPlayer
+	if not lp then
+		return false
+	end
+	if State.isResettingCharacter then
+		return false
+	end
+	State.isResettingCharacter = true
+
+	task.spawn(function()
+		local okReset = pcall(function()
+			local cam = workspace.CurrentCamera
+			if cam then
+				cam.CameraType = Enum.CameraType.Custom
+			end
+
+			local char = lp.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Dead)
+				end)
+				pcall(function()
+					hum.Health = 0
+				end)
+			end
+			if char then
+				pcall(function()
+					char:BreakJoints()
+				end)
+			end
+
+			local freshChar = lp.CharacterAdded:Wait()
+			local freshHum = freshChar and (freshChar:FindFirstChildOfClass("Humanoid") or freshChar:WaitForChild("Humanoid", 8))
+			local freshRoot = freshChar and (freshChar:FindFirstChild("HumanoidRootPart") or freshChar:WaitForChild("HumanoidRootPart", 5))
+
+			if freshHum then
+				pcall(function()
+					freshHum.PlatformStand = false
+					freshHum.Sit = false
+					if freshHum.MaxHealth > 0 then
+						freshHum.Health = freshHum.MaxHealth
+					end
+					freshHum.WalkSpeed = 16
+					if freshHum.UseJumpPower then
+						freshHum.JumpPower = 50
+					else
+						freshHum.JumpHeight = 7.2
+					end
+				end)
+			end
+			if freshRoot then
+				pcall(function()
+					freshRoot.Anchored = false
+					freshRoot.AssemblyLinearVelocity = Vector3.zero
+					freshRoot.AssemblyAngularVelocity = Vector3.zero
+				end)
+			end
+			if cam and freshHum then
+				pcall(function()
+					cam.CameraSubject = freshHum
+					cam.CameraType = Enum.CameraType.Custom
+				end)
+			end
+		end)
+
+		State.isResettingCharacter = false
+		if appendConsoleLine then
+			appendConsoleLine(string.format("[RESET-PG] %s (%s)", okReset and "Character rebuilt" or "Reset completed", tostring(reasonTag or "Stop")))
+		end
+	end)
+
+	return true
+end
+
+stopAndResetScript = function(scriptId, skipCharReset)
+	local sid = tostring(scriptId or "")
+	local record = State.activeScripts[sid]
+	State.activeScripts[sid] = nil
+
+	if record then
+		if type(record.cleanup) == "function" then
+			pcall(record.cleanup)
+		end
+		if type(record.connections) == "table" then
+			for _, c in ipairs(record.connections) do
+				pcall(function()
+					if typeof(c) == "RBXScriptConnection" and c.Connected then
+						c:Disconnect()
+					end
+				end)
+			end
+		end
+		if type(record.threads) == "table" then
+			for _, th in ipairs(record.threads) do
+				pcall(function()
+					if type(th) == "thread" and coroutine.status(th) ~= "dead" then
+						task.cancel(th)
+					end
+				end)
+			end
+		end
+		if type(record.instances) == "table" then
+			for _, inst in ipairs(record.instances) do
+				pcall(function()
+					if typeof(inst) == "Instance" then
+						inst:Destroy()
+					end
+				end)
+			end
+		end
+	end
+
+	local closed = closeScriptGuis(sid)
+	syncScriptToggleHandles(sid, false)
+	local title = (record and record.entry and record.entry.title) or sid
+
+	if not skipCharReset then
+		resetLocalPlayerCharacter("Stop: " .. title)
+	end
+
+	if appendConsoleLine then
+		appendConsoleLine(string.format("[STOP+RESET] Stopped '%s' (%d GUI removed)%s.", title, closed, skipCharReset and "" or " + PG reset"))
+	end
+	safeToast("Stopped & Reset", title, 2, Config.Icons.Close)
+	updateStatusIndicator()
+	return true
+end
+
+performExecute = function(entry, options)
+	if State.unloaded or not entry then
+		return false
+	end
+	options = options or {}
+	local id = tostring(entry.id or entry.title)
+
+	if State.activeScripts[id] then
+		stopAndResetScript(id, true)
+	end
+
+	local codeStr = tostring(State.resolvedSourceCache[id] or entry.loadstring or "")
+	if #trimString(codeStr) == 0 then
+		safeNotify("No Code Available", "This script has no executable code.", 4)
+		return false
+	end
+
+	local beforeGuis = {}
+	for _, container in ipairs(getAllGuiContainers()) do
+		pcall(function()
+			for _, child in ipairs(container:GetChildren()) do
+				if child:IsA("ScreenGui") and not State.hubGuis[child] then
+					beforeGuis[child] = true
+				end
+			end
+		end)
+	end
+
+	local fn, compileErr = loadstring(codeStr)
+	if type(fn) ~= "function" then
+		safeNotify("Compile Error", tostring(compileErr or "Compile failure"), 4)
+		return false
+	end
+
+	local capturedThreads = {}
+	local execEnv = {}
+	setmetatable(execEnv, {
+		__index = function(_, k)
+			if k == "script" then
+				return nil
+			end
+			if k == "task" and task then
+				return {
+					wait = task.wait,
+					delay = task.delay,
+					defer = task.defer,
+					spawn = function(fnOrThread, ...)
+						local th = task.spawn(fnOrThread, ...)
+						if type(th) == "thread" then
+							table.insert(capturedThreads, th)
+						end
+						return th
+					end,
+					cancel = task.cancel,
+				}
+			end
+			local okG, v = pcall(function()
+				return getfenv and getfenv(0)[k] or _G[k]
+			end)
+			return okG and v or nil
+		end,
+		__newindex = function(_, k, v)
+			pcall(function()
+				_G[k] = v
+			end)
+		end,
+	})
+	pcall(function()
+		if type(setfenv) == "function" then
+			setfenv(fn, execEnv)
+		end
+	end)
+
+	local runOk, runThread = pcall(function()
+		return task.spawn(fn)
+	end)
+	if not runOk then
+		safeNotify("Runtime Error", tostring(runThread or "Runtime failure"), 4)
+		return false
+	end
+	if type(runThread) == "thread" then
+		table.insert(capturedThreads, runThread)
+	end
+
+	task.delay(0.35, function()
+		if State.unloaded then
+			return
+		end
+		for _, c in ipairs(getAllGuiContainers()) do
+			pcall(function()
+				for _, child in ipairs(c:GetChildren()) do
+					if child:IsA("ScreenGui") and not State.hubGuis[child] and not beforeGuis[child] and not State.trackedGuis[child] then
+						trackExternalGui(child, entry.title, id)
+					end
+				end
+			end)
+		end
+	end)
+
+	if options.trackLifecycle ~= false then
+		State.activeScripts[id] = {
+			entry = entry,
+			startedAt = os.clock(),
+			connections = {},
+			threads = capturedThreads,
+			instances = {},
+		}
+		syncScriptToggleHandles(id, true)
+		updateStatusIndicator()
+	end
+
+	if appendConsoleLine then
+		appendConsoleLine("[EXEC] Started '" .. entry.title .. "'")
+	end
+	safeToast("Executed", entry.title, 2, Config.Icons.Check)
+	return true
+end
+
+-- ============================================================================
+-- 5. MULTI-PROVIDER SEARCH ENGINE (ALL 9 SOURCES + REAL SOURCE LIKES)
+-- ============================================================================
+local function formatSourceLikes(entry)
+	if not entry or entry.hasSourceLikes == false or entry.likes == nil then
+		return "N/A (Source)"
+	end
+	local n = tonumber(entry.likes)
+	return n and formatCompactNumber(n) or "N/A (Source)"
+end
+
+local function formatScriptCardStats(entry)
+	local keyBadge = entry.keyRequired and "[Key]" or "[No-Key]"
+	local verBadge = entry.verified and "[Verified]" or "[Unverified]"
+	local scopeBadge = entry.isUniversal and "[Universal]" or ""
+	return string.format(
+		"Source: [%s] | Game: %s | %s %s %s [%s]\nType: %s • Views: %s • Source Likes: %s",
+		tostring(entry.provider or "Source"),
+		truncateLabel(entry.game or "Universal", 28),
+		keyBadge,
+		verBadge,
+		scopeBadge,
+		tostring(entry.status or "Working"),
+		tostring(entry.scriptType or "free"),
+		formatCompactNumber(entry.views or 0),
+		formatSourceLikes(entry)
+	)
+end
+
+local function normalizeProviderScript(providerName, raw)
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local title = trimString(tostring(raw.title or raw.name or "Untitled Script"))
+	if #title == 0 then
+		return nil
+	end
+
+	local gameName = "Universal"
+	if type(raw.game) == "table" then
+		gameName = trimString(tostring(raw.game.name or raw.game.title or "Universal"))
+	elseif type(raw.game) == "string" and #trimString(raw.game) > 0 then
+		gameName = trimString(raw.game)
+	elseif type(raw.gameName) == "string" and #trimString(raw.gameName) > 0 then
+		gameName = trimString(raw.gameName)
+	end
+
+	local lowerGame = string.lower(gameName)
+	local isUniversal = (raw.isUniversal == true) or (raw.universal == true) or string.find(lowerGame, "universal", 1, true) ~= nil
+	local keyRequired = (raw.keyRequired == true) or (raw.keySystem == true) or (raw.key == true) or (raw.key == 1)
+	local isPatched = (raw.isPatched == true) or (raw.patched == 1) or (raw.patched == true)
+
+	local rawLikes = raw.likeCount or raw.likes or raw.upvotes or raw.thumbsUp or raw.like_count
+	local numLikes = tonumber(rawLikes)
+
+	local codeStr = ""
+	if type(raw.script) == "string" then
+		codeStr = raw.script
+	elseif type(raw.loadstring) == "string" then
+		codeStr = raw.loadstring
+	elseif type(raw.raw) == "string" and string.match(raw.raw, "^https?://") then
+		codeStr = string.format('loadstring(game:HttpGet(%q))()', raw.raw)
+	elseif type(raw.rawUrl) == "string" and string.match(raw.rawUrl, "^https?://") then
+		codeStr = string.format('loadstring(game:HttpGet(%q))()', raw.rawUrl)
+	elseif type(raw.url) == "string" and string.match(raw.url, "^https?://") then
+		codeStr = string.format('-- Source: %s\nloadstring(game:HttpGet(%q))()', raw.url, raw.url)
+	end
+
+	return {
+		id = tostring(providerName) .. ":" .. tostring(raw._id or raw.id or raw.slug or title),
+		provider = tostring(providerName),
+		title = title,
+		game = gameName,
+		isUniversal = isUniversal,
+		keyRequired = keyRequired,
+		isPatched = isPatched,
+		status = isPatched and "Patched" or "Working",
+		verified = (raw.verified == true) or (raw.isVerified == true) or (providerName == "WeAreDevs"),
+		scriptType = tostring(raw.scriptType or "free"),
+		views = tonumber(raw.views or raw.viewCount or raw.viewsCount) or 0,
+		likes = numLikes,
+		hasSourceLikes = numLikes ~= nil,
+		createdAt = tostring(raw.createdAt or ""),
+		updatedAt = tostring(raw.updatedAt or ""),
+		url = tostring(raw.url or raw.raw or raw.rawUrl or ""),
+		loadstring = codeStr,
+	}
+end
+
+local function matchesSearchFilters(item, searchState)
+	if not item then
+		return false
+	end
+	if searchState.mode == "keyless" and item.keyRequired == true then
+		return false
+	elseif searchState.mode == "key" and item.keyRequired ~= true then
+		return false
+	end
+	if searchState.verifiedOnly and item.verified ~= true then
+		return false
+	end
+	if searchState.excludePatched and item.isPatched == true then
+		return false
+	end
+	if searchState.universalOnly and item.isUniversal ~= true then
+		return false
+	end
+	local q = trimString(searchState.query)
+	if #q > 0 then
+		local hay = string.lower(item.title .. " " .. item.game .. " " .. item.provider)
+		local needle = string.lower(q)
+		if searchState.strict then
+			if string.lower(item.title) ~= needle and string.lower(item.game) ~= needle then
+				return false
+			end
+		elseif not string.find(hay, needle, 1, true) then
+			return false
+		end
+	end
+	return true
+end
+
+local function fetchFromScriptBlox(searchState)
+	local q = trimString(searchState.query)
+	local page = math.max(1, tonumber(searchState.page) or 1)
+	local endpoint = (#q > 0) and "https://scriptblox.com/api/script/search" or "https://scriptblox.com/api/script/fetch"
+	local params = { "page=" .. tostring(page), "max=" .. tostring(State.pageSize) }
+	if #q > 0 then
+		table.insert(params, 1, "q=" .. urlEncode(q))
+	end
+	if searchState.mode == "keyless" then
+		table.insert(params, "key=0")
+	elseif searchState.mode == "key" then
+		table.insert(params, "key=1")
+	end
+	if searchState.verifiedOnly then
+		table.insert(params, "verified=1")
+	end
+	if searchState.excludePatched then
+		table.insert(params, "patched=0")
+	end
+	if searchState.universalOnly then
+		table.insert(params, "universal=1")
+	end
+	if searchState.currentGameOnly and game.PlaceId > 0 then
+		table.insert(params, "placeId=" .. tostring(game.PlaceId))
+	end
+	local ok, body = httpGetRaw(endpoint .. "?" .. table.concat(params, "&"))
+	if not ok then
+		return {}, 1, "ScriptBlox: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and type(decoded.result) == "table" and type(decoded.result.scripts) == "table")
+		and decoded.result.scripts or {}
+	local out = {}
+	for _, r in ipairs(rawList) do
+		local norm = normalizeProviderScript("ScriptBlox", r)
+		if norm and matchesSearchFilters(norm, searchState) then
+			table.insert(out, norm)
+		end
+	end
+	local totalPages = (type(decoded) == "table" and type(decoded.result) == "table" and tonumber(decoded.result.totalPages)) or 1
+	return out, math.max(1, totalPages), "ScriptBlox: OK"
+end
+
+local function fetchFromRScripts(searchState)
+	local q = trimString(searchState.query)
+	local url = "https://api.rscripts.net/v2/scripts?page=" .. tostring(searchState.page) .. "&limit=" .. tostring(State.pageSize)
+		.. (#q > 0 and ("&q=" .. urlEncode(q)) or "")
+	local headers = { ["User-Agent"] = "Mozilla/5.0" }
+	if #trimString(State.providerKeys.rscriptsApiKey) > 0 then
+		headers["Authorization"] = "Bearer " .. trimString(State.providerKeys.rscriptsApiKey)
+	end
+	local ok, body = httpGetRaw(url, headers)
+	if not ok then
+		return {}, 1, "RScripts: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and (type(decoded.scripts) == "table" and decoded.scripts or (type(decoded.data) == "table" and decoded.data))) or {}
+	local out = {}
+	if type(rawList) == "table" then
+		for _, r in ipairs(rawList) do
+			local norm = normalizeProviderScript("RScripts", r)
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, "RScripts: OK"
+end
+
+local function fetchFromRBLXScripts(searchState)
+	local q = trimString(searchState.query)
+	local url = "https://api.rblxscripts.net/v1/scripts?page=" .. tostring(searchState.page) .. "&limit=" .. tostring(State.pageSize)
+		.. (#q > 0 and ("&q=" .. urlEncode(q)) or "")
+	local headers = { ["User-Agent"] = "Mozilla/5.0" }
+	if #trimString(State.providerKeys.rblxscriptsApiKey) > 0 then
+		headers["X-Api-Key"] = trimString(State.providerKeys.rblxscriptsApiKey)
+	end
+	local ok, body = httpGetRaw(url, headers)
+	if not ok then
+		return {}, 1, "RBLXScripts: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and (type(decoded.scripts) == "table" and decoded.scripts or (type(decoded.data) == "table" and decoded.data))) or {}
+	local out = {}
+	if type(rawList) == "table" then
+		for _, r in ipairs(rawList) do
+			local norm = normalizeProviderScript("RBLXScripts", r)
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, "RBLXScripts: OK"
+end
+
+local function fetchFromWeAreDevs(searchState)
+	local q = trimString(searchState.query)
+	local ok, body = httpGetRaw("https://wearedevs.net/api/scripts/search" .. (#q > 0 and ("?s=" .. urlEncode(q)) or ""))
+	if not ok then
+		return {}, 1, "WeAreDevs: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and (type(decoded.scripts) == "table" and decoded.scripts or decoded)) or {}
+	local out = {}
+	if type(rawList) == "table" then
+		for _, r in ipairs(rawList) do
+			local norm = normalizeProviderScript("WeAreDevs", {
+				id = r._id or r.id or r.name,
+				title = r.name or r.title,
+				game = r.game or "Roblox",
+				raw = r.raw or r.url,
+				verified = true,
+				likes = r.likes or r.upvotes,
+				views = r.views,
+			})
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, "WeAreDevs: OK"
+end
+
+local function fetchFromPastebin(searchState)
+	local q = trimString(searchState.query)
+	local pasteId = string.match(q, "pastebin%.com/raw/([%w]+)") or string.match(q, "pastebin%.com/([%w]+)")
+	if not pasteId and string.match(q, "^[%w]+$") and #q >= 6 and #q <= 16 then
+		pasteId = q
+	end
+	if not pasteId then
+		return {}, 1, "Pastebin: skip"
+	end
+	local rawUrl = "https://pastebin.com/raw/" .. pasteId
+	local ok, body = httpGetRaw(rawUrl)
+	if not ok or string.find(string.lower(body), "<!doctype html", 1, true) then
+		return {}, 1, "Pastebin: err"
+	end
+	local item = normalizeProviderScript("Pastebin", {
+		id = pasteId,
+		title = "Pastebin (" .. pasteId .. ")",
+		game = "Universal",
+		script = body,
+		url = rawUrl,
+	})
+	return (item and matchesSearchFilters(item, searchState)) and { item } or {}, 1, "Pastebin: OK"
+end
+
+local function fetchFromGitHubRaw(searchState)
+	local q = trimString(searchState.query)
+	if #q == 0 then
+		return {}, 1, "GitHub: skip"
+	end
+	local ok, body = httpGetRaw("https://api.github.com/search/repositories?q=" .. urlEncode(q .. " roblox lua") .. "&per_page=6", {
+		["User-Agent"] = "DM-Archive-Explorer",
+		["Accept"] = "application/vnd.github+json",
+	})
+	if not ok then
+		return {}, 1, "GitHub: err"
+	end
+	local decoded = decodeJson(body)
+	local items = (type(decoded) == "table" and type(decoded.items) == "table") and decoded.items or {}
+	local out = {}
+	for _, repo in ipairs(items) do
+		if type(repo) == "table" and type(repo.full_name) == "string" then
+			local branch = tostring(repo.default_branch or "main")
+			local norm = normalizeProviderScript("GitHub Raw", {
+				id = tostring(repo.id or repo.full_name),
+				title = tostring(repo.name or repo.full_name),
+				game = "Roblox / Lua",
+				url = tostring(repo.html_url or ""),
+				rawUrl = string.format("https://raw.githubusercontent.com/%s/%s/main.lua", repo.full_name, branch),
+				views = repo.watchers_count,
+				likes = repo.stargazers_count,
+			})
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, "GitHub: OK"
+end
+
+local function fetchFromLocalArchive(searchState)
+	local out = {}
+	for _, item in ipairs(LocalArchiveScripts) do
+		local norm = normalizeProviderScript("Local Archive", item)
+		if norm and matchesSearchFilters(norm, searchState) then
+			table.insert(out, norm)
+		end
+	end
+	return out, 1, "Local: OK"
+end
+
+local function fetchFromBloxScriptHub(searchState)
+	local q = trimString(searchState.query)
+	local ok, body = httpGetRaw("https://bloxscripthub.com/api/scripts" .. (#q > 0 and ("?search=" .. urlEncode(q)) or ""))
+	if not ok then
+		return {}, 1, "BloxScriptHub: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and (type(decoded.scripts) == "table" and decoded.scripts or (type(decoded.data) == "table" and decoded.data or decoded))) or {}
+	local out = {}
+	if type(rawList) == "table" then
+		for _, r in ipairs(rawList) do
+			local norm = normalizeProviderScript("BloxScriptHub", r)
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, (#out > 0) and "BloxScriptHub: OK" or "BloxScriptHub: 0"
+end
+
+local function fetchFromLuaScripts(searchState)
+	local q = trimString(searchState.query)
+	local ok, body = httpGetRaw("https://luascripts.com/api/v1/scripts" .. (#q > 0 and ("?q=" .. urlEncode(q)) or ""))
+	if not ok then
+		return {}, 1, "LuaScripts: err"
+	end
+	local decoded = decodeJson(body)
+	local rawList = (type(decoded) == "table" and (type(decoded.scripts) == "table" and decoded.scripts or (type(decoded.data) == "table" and decoded.data or decoded))) or {}
+	local out = {}
+	if type(rawList) == "table" then
+		for _, r in ipairs(rawList) do
+			local norm = normalizeProviderScript("LuaScripts", r)
+			if norm and matchesSearchFilters(norm, searchState) then
+				table.insert(out, norm)
+			end
+		end
+	end
+	return out, 1, (#out > 0) and "LuaScripts: OK" or "LuaScripts: 0"
+end
+
+local ProviderFetchers = {
+	["ScriptBlox"] = fetchFromScriptBlox,
+	["RScripts"] = fetchFromRScripts,
+	["RBLXScripts"] = fetchFromRBLXScripts,
+	["WeAreDevs"] = fetchFromWeAreDevs,
+	["Pastebin"] = fetchFromPastebin,
+	["GitHub Raw"] = fetchFromGitHubRaw,
+	["Local Archive"] = fetchFromLocalArchive,
+	["BloxScriptHub"] = fetchFromBloxScriptHub,
+	["LuaScripts"] = fetchFromLuaScripts,
+}
+
+local function sortResults(list, sortField)
+	local field = normalizeSortField(sortField, "accuracy")
+	if field == "accuracy" then
+		return list
+	end
+	table.sort(list, function(a, b)
+		if field == "views" then
+			return (tonumber(a.views) or 0) > (tonumber(b.views) or 0)
+		elseif field == "likeCount" then
+			return (tonumber(a.likes) or -1) > (tonumber(b.likes) or -1)
+		elseif field == "createdAt" then
+			return tostring(a.createdAt or "") > tostring(b.createdAt or "")
+		elseif field == "updatedAt" then
+			return tostring(a.updatedAt or "") > tostring(b.updatedAt or "")
+		end
+		return false
+	end)
+	return list
+end
+
+local function executeMultiProviderSearch(searchState, requestToken)
+	if State.unloaded then
+		return {}, 1, true, "Unloaded"
+	end
+	local selected = tostring(searchState.provider or "All Providers (9)")
+	if selected ~= "All Providers (9)" and ProviderFetchers[selected] then
+		local list, pages, tag = ProviderFetchers[selected](searchState)
+		sortResults(list, searchState.sortBy)
+		return list, pages or 1, false, tag
+	end
+
+	local order = {
+		"ScriptBlox",
+		"RScripts",
+		"RBLXScripts",
+		"WeAreDevs",
+		"Pastebin",
+		"GitHub Raw",
+		"Local Archive",
+		"BloxScriptHub",
+		"LuaScripts",
+	}
+	local bucketResults = {}
+	local doneCount = 0
+
+	for idx, provName in ipairs(order) do
+		task.spawn(function()
+			local fn = ProviderFetchers[provName]
+			if fn and not State.unloaded and requestToken == State.search.requestToken then
+				local ok, subList, subPages, subTag = pcall(fn, searchState)
+				if ok and type(subList) == "table" then
+					bucketResults[idx] = { list = subList, pages = tonumber(subPages) or 1, tag = tostring(subTag or provName) }
+				else
+					bucketResults[idx] = { list = {}, pages = 1, tag = provName .. ": err" }
+				end
+			else
+				bucketResults[idx] = { list = {}, pages = 1, tag = provName }
+			end
+			doneCount += 1
+		end)
+	end
+
+	local waitStart = os.clock()
+	while doneCount < #order and (os.clock() - waitStart) < 4 and not State.unloaded and requestToken == State.search.requestToken do
+		task.wait(0.03)
+	end
+
+	local merged = {}
+	local tags = {}
+	local maxPages = 1
+	for idx = 1, #order do
+		local b = bucketResults[idx]
+		if b then
+			if b.pages and b.pages > maxPages then
+				maxPages = b.pages
+			end
+			for _, item in ipairs(b.list) do
+				table.insert(merged, item)
+			end
+			table.insert(tags, b.tag)
+		end
+	end
+
+	sortResults(merged, searchState.sortBy)
+	return merged, maxPages, false, table.concat(tags, " • ")
+end
+
+-- ============================================================================
+-- 6. TABS: SEARCH, dev-murder-console, TOOLS & SPIES, QUICK LIST, SETTINGS
+-- ============================================================================
+local function createScriptCard(parentTab, entry, prefix)
+	local id = tostring(entry.id or entry.title)
+	local card = parentTab:CreateGroup({ direction = "column" })
+	if not card then
+		return nil
+	end
+	local infoText = card:CreateText({
+		name = string.format("%s [%s] %s", tostring(prefix or ""), tostring(entry.provider or "Source"), truncateLabel(entry.title, 36)),
+		text = formatScriptCardStats(entry),
+	})
+	local toggle = card:CreateToggle({
+		name = "Execute / Stop & Reset",
+		value = State.activeScripts[id] ~= nil,
+		forgetState = true,
+		callback = function(toggled)
+			if State.unloaded then
+				return
+			end
+			if toggled then
+				performExecute(entry, { trackLifecycle = true })
+			else
+				stopAndResetScript(id, false)
+			end
+		end,
+	})
+	local row = card:CreateGroup({ direction = "row" })
+	if row then
+		row:CreateButton({
+			name = "Execute",
+			callback = function()
+				performExecute(entry, { trackLifecycle = true })
+			end,
+		})
+		row:CreateButton({
+			name = "Stop & Reset",
+			callback = function()
+				stopAndResetScript(id, false)
+			end,
+		})
+		row:CreateButton({
+			name = "Quick List +",
+			callback = function()
+				addToQuickList(entry)
+			end,
+		})
+		row:CreateButton({
+			name = "Copy Code",
+			callback = function()
+				copyToClipboard(entry.loadstring, entry.title)
+			end,
+		})
+	end
+	return { group = card, entry = entry, infoText = infoText, toggle = toggle }
+end
+
+local function buildSearchTab(scripts)
+	local page = State.search.page
+	local totalPages = State.search.totalPages
+	local tab = State.ui.window:CreateTab({
+		name = string.format("Search (%d/%d)", page, totalPages),
+		icon = Config.Icons.Search,
+	})
+	State.ui.tabs.search = tab
+
+	tab:CreateText({
+		name = string.format("Search — Page %d/%d (%d)", page, totalPages, #scripts),
+		text = truncateLabel(State.search.sourceLabel, 120),
+	})
+
+	local queryDraft = State.search.query
+	local qInput = tab:CreateInput({
+		name = "Search Query",
+		value = State.search.query,
+		placeholder = "Query, game, paste ID, repo...",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(text)
+			queryDraft = trimString(tostring(text or ""))
+			fetchAndRenderUnifiedSearch({ query = queryDraft, page = 1, selectTab = true })
+		end,
+	})
+
+	tab:CreateDropdown({
+		name = "Provider",
+		options = Config.Providers,
+		value = State.search.provider,
+		forgetState = true,
+		callback = function(selected)
+			State.search.provider = extractDropdownChoice(selected, "All Providers (9)")
+			fetchAndRenderUnifiedSearch({ page = 1, selectTab = true })
+		end,
+	})
+
+	tab:CreateDropdown({
+		name = "Key Filter",
+		options = { "All Scripts", "No-Key Only", "Key Only" },
+		value = filterModeToLabel(State.search.mode),
+		forgetState = true,
+		callback = function(selected)
+			State.search.mode = normalizeFilterModeChoice(extractDropdownChoice(selected, "All Scripts"))
+			fetchAndRenderUnifiedSearch({ page = 1, selectTab = true })
+		end,
+	})
+
+	tab:CreateDropdown({
+		name = "Sort By",
+		options = { "Accuracy", "Views", "Likes", "Newest", "Updated" },
+		value = SortLabels[normalizeSortField(State.search.sortBy, "accuracy")] or "Accuracy",
+		forgetState = true,
+		callback = function(selected)
+			State.search.sortBy = normalizeSortField(extractDropdownChoice(selected, "Accuracy"), "accuracy")
+			fetchAndRenderUnifiedSearch({ page = 1, selectTab = true })
+		end,
+	})
+
+	local fRow1 = tab:CreateGroup({ direction = "row" })
+	fRow1:CreateToggle({
+		name = "Strict Match",
+		value = State.search.strict == true,
+		forgetState = true,
+		callback = function(v)
+			State.search.strict = (v == true)
+		end,
+	})
+	fRow1:CreateToggle({
+		name = "Verified Only",
+		value = State.search.verifiedOnly == true,
+		forgetState = true,
+		callback = function(v)
+			State.search.verifiedOnly = (v == true)
+		end,
+	})
+	fRow1:CreateToggle({
+		name = "Exclude Patched",
+		value = State.search.excludePatched == true,
+		forgetState = true,
+		callback = function(v)
+			State.search.excludePatched = (v == true)
+		end,
+	})
+
+	local fRow2 = tab:CreateGroup({ direction = "row" })
+	fRow2:CreateToggle({
+		name = "Universal Only",
+		value = State.search.universalOnly == true,
+		forgetState = true,
+		callback = function(v)
+			State.search.universalOnly = (v == true)
+		end,
+	})
+	fRow2:CreateToggle({
+		name = "Current Game",
+		value = State.search.currentGameOnly == true,
+		forgetState = true,
+		callback = function(v)
+			State.search.currentGameOnly = (v == true)
+		end,
+	})
+
+	local actRow = tab:CreateGroup({ direction = "row" })
+	actRow:CreateButton({
+		name = "Search / Refresh",
+		callback = function()
+			queryDraft = trimString(readInputSafe(qInput, queryDraft))
+			fetchAndRenderUnifiedSearch({ query = queryDraft, page = 1, selectTab = true })
+		end,
+	})
+	actRow:CreateButton({
+		name = "Clear Search",
+		callback = function()
+			queryDraft = ""
+			State.search.query = ""
+			State.search.mode = "all"
+			State.search.strict = false
+			State.search.verifiedOnly = false
+			State.search.excludePatched = false
+			State.search.universalOnly = false
+			State.search.currentGameOnly = false
+			fetchAndRenderUnifiedSearch({ query = "", page = 1, selectTab = true })
+		end,
+	})
+	actRow:CreateButton({
+		name = "Close External GUIs",
+		callback = function()
+			closeAllExternalGuis()
+		end,
+	})
+
+	local navRow = tab:CreateGroup({ direction = "row" })
+	navRow:CreateButton({
+		name = "< Prev Page",
+		callback = function()
+			if State.search.page > 1 then
+				fetchAndRenderUnifiedSearch({ page = State.search.page - 1, selectTab = true })
+			end
+		end,
+	})
+	navRow:CreateButton({
+		name = "Next Page >",
+		callback = function()
+			if State.search.page < State.search.totalPages then
+				fetchAndRenderUnifiedSearch({ page = State.search.page + 1, selectTab = true })
+			end
+		end,
+	})
+
+	tab:CreateDivider({ text = "Results" })
+	local cards = {}
+	if #scripts == 0 then
+		tab:CreateText({
+			name = "No Scripts Found",
+			text = "No results matched your query and filters.",
+		})
+	else
+		for i, entry in ipairs(scripts) do
+			local c = createScriptCard(tab, entry, string.format("%d.", i))
+			if c then
+				table.insert(cards, c)
+			end
+		end
+	end
+	State.ui.dynamic.search = { tab = tab, cards = cards }
+	return tab
+end
+
+fetchAndRenderUnifiedSearch = function(opts)
+	opts = opts or {}
+	if State.unloaded or not State.ui.window or State.ui.window.unloaded or State.search.isLoading then
+		return
+	end
+	State.search.isLoading = true
+	State.search.requestToken += 1
+	local token = State.search.requestToken
+
+	if opts.query ~= nil then
+		State.search.query = trimString(tostring(opts.query))
+	end
+	if opts.page ~= nil then
+		State.search.page = math.max(1, math.floor(tonumber(opts.page) or 1))
+	end
+
+	task.spawn(function()
+		local scripts, totalPages, stale, label = executeMultiProviderSearch(State.search, token)
+		if State.unloaded or token ~= State.search.requestToken then
+			return
+		end
+		State.search.totalPages = math.max(1, tonumber(totalPages) or 1)
+		State.search.page = math.clamp(State.search.page, 1, State.search.totalPages)
+		State.search.stale = stale
+		State.search.sourceLabel = label
+		State.search.lastResults = scripts or {}
+		State.search.isLoading = false
+
+		if State.ui.tabs.search then
+			safeCall(State.ui.tabs.search, "Remove")
+			State.ui.tabs.search = nil
+		end
+		local newTab = buildSearchTab(State.search.lastResults)
+		if opts.selectTab and newTab then
+			safeCall(newTab, "Select", true)
+		end
+		updateStatusIndicator()
+	end)
+end
+
+appendConsoleLine = function(msg)
+	if State.unloaded or State.suppressLogEcho then
+		return
+	end
+	local line = string.format("[%s] %s", formatClockTime(), tostring(msg))
+	table.insert(State.console.lines, line)
+	if #State.console.lines > Config.MaxConsoleLines then
+		table.remove(State.console.lines, 1)
+	end
+	if not State.consolePaused and State.ui.elements.mainConsole then
+		safeCall(State.ui.elements.mainConsole, "Append", line)
+	end
+end
+
+local function executeDevMurderCommand(rawCmd)
+	local code = trimString(tostring(rawCmd or ""))
+	if #code == 0 then
+		return
+	end
+	State.suppressLogEcho = true
+	appendConsoleLine("[dev-murder-console] > " .. truncateLabel(code, 90))
+	State.suppressLogEcho = false
+
+	local fn, err = loadstring(code)
+	if type(fn) ~= "function" then
+		fn, err = loadstring("return " .. code)
+	end
+	if type(fn) ~= "function" then
+		appendConsoleLine("[COMPILE ERR] " .. tostring(err))
+		return
+	end
+	local ok, res = pcall(fn)
+	if not ok then
+		appendConsoleLine("[RUNTIME ERR] " .. tostring(res))
+	elseif res ~= nil then
+		appendConsoleLine("[RETURN] " .. tostring(res))
+	end
+end
+
+local function runDedicatedRequire(targetExpr)
+	local expr = trimString(tostring(targetExpr or ""))
+	if #expr == 0 then
+		return
+	end
+	local inner = string.match(expr, "^require%s*%(%s*(.-)%s*%)%s*$") or expr
+	local fn, err = loadstring("return require(" .. inner .. ")")
+	if type(fn) ~= "function" then
+		appendConsoleLine("[REQUIRE PARSE ERR] " .. tostring(err))
+		return
+	end
+	local ok, res = pcall(fn)
+	if ok then
+		State.console.lastRequireResult = res
+		appendConsoleLine("[REQUIRE OK] -> " .. tostring(res))
+	else
+		appendConsoleLine("[REQUIRE ERR] " .. tostring(res))
+	end
+end
+
+local function scanClientRemotesAndModules()
+	table.clear(State.console.scannedItems)
+	local lines = {}
+	local roots = {}
+	if ReplicatedStorage then
+		table.insert(roots, ReplicatedStorage)
+	end
+	if Players and Players.LocalPlayer then
+		local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			table.insert(roots, pg)
+		end
+	end
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
+			if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") or desc:IsA("ModuleScript") then
+				local entryText = string.format("[%s] %s", desc.ClassName, desc:GetFullName())
+				table.insert(State.console.scannedItems, entryText)
+				table.insert(lines, entryText)
+			end
+		end
+	end
+
+	if State.ui.elements.scannerStatus then
+		safeCall(State.ui.elements.scannerStatus, "Set", string.format("Found: %d Remotes / Modules", #lines))
+	end
+	if State.ui.elements.remoteScannerConsole then
+		safeCall(
+			State.ui.elements.remoteScannerConsole,
+			"Set",
+			(#lines > 0) and table.concat(lines, "\n") or "-- No RemoteEvent / RemoteFunction / ModuleScript found."
+		)
+	end
+end
+
+local function buildDevMurderConsoleTab(window)
+	local tab = window:CreateTab({ name = "dev-murder-console", icon = Config.Icons.Configs })
+	State.ui.tabs.console = tab
+
+	local consolePanel = tab:CreateConsole({
+		name = "dev-murder-console Output",
+		text = string.format("[%s] [dev-murder-console] Ready.", formatClockTime()),
+		height = 170,
+		follow = true,
+		maxLines = Config.MaxConsoleLines,
+	})
+	State.ui.elements.mainConsole = consolePanel
+
+	-- 1) Loadstring / code input FIRST (avoids reflow above require)
+	local loadStringDraft = ""
+	local loadStringInput = tab:CreateInput({
+		name = "Loadstring / Code",
+		value = "",
+		placeholder = "Paste loadstring(...) or Luau",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(text)
+			loadStringDraft = tostring(text or "")
+			executeDevMurderCommand(loadStringDraft)
+		end,
+	})
+
+	local row = tab:CreateGroup({ direction = "row" })
+	row:CreateButton({
+		name = "Run Code",
+		callback = function()
+			loadStringDraft = readInputSafe(loadStringInput, loadStringDraft)
+			executeDevMurderCommand(loadStringDraft)
+		end,
+	})
+	row:CreateButton({
+		name = "Clear Log",
+		callback = function()
+			table.clear(State.console.lines)
+			safeCall(consolePanel, "Clear")
+		end,
+	})
+	row:CreateToggle({
+		name = "Isolate Logs",
+		value = true,
+		forgetState = true,
+		callback = function(v)
+			State.isolateConsoleLogs = (v == true)
+		end,
+	})
+
+	-- 2) Dedicated require() bar BELOW the loadstring bar
+	local requireDraft = ""
+	local requireInput = tab:CreateInput({
+		name = "require() Path",
+		value = "",
+		placeholder = "game.ReplicatedStorage.Mod",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(text)
+			requireDraft = tostring(text or "")
+			runDedicatedRequire(requireDraft)
+		end,
+	})
+
+	tab:CreateButton({
+		name = "Run require()",
+		callback = function()
+			requireDraft = readInputSafe(requireInput, requireDraft)
+			runDedicatedRequire(requireDraft)
+		end,
+	})
+
+	-- 3) Visible Remote & Module Scanner section below
+	tab:CreateDivider({ text = "Remote & Module Scanner" })
+	local scannerStatus = tab:CreateText({
+		name = "Scanner Status",
+		text = "Scanning...",
+	})
+	State.ui.elements.scannerStatus = scannerStatus
+
+	local scannerConsole = tab:CreateConsole({
+		name = "Scanned Remotes & Modules",
+		text = "-- Scanning...",
+		height = 135,
+		follow = false,
+	})
+	State.ui.elements.remoteScannerConsole = scannerConsole
+
+	tab:CreateButton({
+		name = "Scan Now",
+		callback = scanClientRemotesAndModules,
+	})
+
+	task.defer(scanClientRemotesAndModules)
+
+	if LogService then
+		local conn = LogService.MessageOut:Connect(function(message, messageType)
+			if State.unloaded or State.consolePaused or State.isolateConsoleLogs then
+				return
+			end
+			local tag = (messageType == Enum.MessageType.MessageError) and "ERR"
+				or ((messageType == Enum.MessageType.MessageWarning) and "WARN" or "OUT")
+			appendConsoleLine(string.format("[%s] %s", tag, tostring(message)))
+		end)
+		registerConnection(conn)
+	end
+end
+
+local function buildToolsAndSpiesTab(window)
+	local tab = window:CreateTab({ name = "Tools & Spies", icon = Config.Icons.Check })
+	State.ui.tabs.tools = tab
+
+	tab:CreateText({
+		name = "Tools & Spies",
+		text = "Infinity Yield, Fling R6, Fling R15, Cobalt, Hydro / Hydroxide, SimpleSpy.",
+	})
+
+	tab:CreateButton({
+		name = "Full Char Reset",
+		callback = function()
+			resetLocalPlayerCharacter("Tools Reset")
+		end,
+	})
+
+	tab:CreateDivider({ text = "Available Tools" })
+	for _, item in ipairs(ToolsAndSpiesEntries) do
+		local grp = tab:CreateGroup({ direction = "column" })
+		grp:CreateText({
+			name = item.title,
+			text = "Type: " .. tostring(item.scriptType),
+		})
+		local row = grp:CreateGroup({ direction = "row" })
+		row:CreateButton({
+			name = "Execute",
+			callback = function()
+				performExecute(item, { trackLifecycle = true })
+			end,
+		})
+		row:CreateButton({
+			name = "Stop & Reset",
+			callback = function()
+				stopAndResetScript(item.id, false)
+			end,
+		})
+		row:CreateButton({
+			name = "Quick List +",
+			callback = function()
+				addToQuickList(item)
+			end,
+		})
+		row:CreateButton({
+			name = "Copy Code",
+			callback = function()
+				copyToClipboard(item.loadstring, item.title)
+			end,
+		})
+	end
+end
+
+local function buildQuickListTab(window)
+	local tab = window:CreateTab({ name = "Quick List", icon = Config.Icons.Configs })
+	State.ui.tabs.quick = tab
+
+	local listHeader = tab:CreateText({
+		name = "Quick List (" .. tostring(#State.quickList) .. ")",
+		text = "Saved scripts from Search and Tools & Spies.",
+	})
+
+	local quickDropdown = tab:CreateDropdown({
+		name = "Saved Scripts",
+		options = { "None" },
+		value = "None",
+		forgetState = true,
+		callback = function(selected)
+			local label = extractDropdownChoice(selected, "")
+			local idx = tonumber(string.match(label, "^(%d+)%."))
+			if idx and idx >= 1 and idx <= #State.quickList then
+				State.selectedQuickIndex = idx
+				if refreshQuickListTab then
+					refreshQuickListTab(true)
+				end
+			end
+		end,
+	})
+
+	local detailText = tab:CreateText({
+		name = "Selected Script",
+		text = "No script selected.",
+	})
+
+	local row = tab:CreateGroup({ direction = "row" })
+	row:CreateButton({
+		name = "Execute",
+		callback = function()
+			local entry = State.quickList[State.selectedQuickIndex]
+			if entry then
+				performExecute(entry, { trackLifecycle = true })
+			end
+		end,
+	})
+	row:CreateButton({
+		name = "Stop & Reset",
+		callback = function()
+			local entry = State.quickList[State.selectedQuickIndex]
+			if entry then
+				stopAndResetScript(tostring(entry.id or entry.title), false)
+			end
+		end,
+	})
+	row:CreateButton({
+		name = "Copy Code",
+		callback = function()
+			local entry = State.quickList[State.selectedQuickIndex]
+			if entry then
+				copyToClipboard(entry.loadstring, entry.title)
+			end
+		end,
+	})
+	row:CreateButton({
+		name = "Remove",
+		callback = function()
+			removeFromQuickListAt(State.selectedQuickIndex)
+		end,
+	})
+
+	local overviewConsole = tab:CreateConsole({
+		name = "Quick List Items",
+		text = "-- Empty",
+		height = 130,
+		follow = false,
+	})
+
+	refreshQuickListTab = function(skipDropdownRefresh)
+		if State.unloaded then
+			return
+		end
+		State.selectedQuickIndex = math.clamp(State.selectedQuickIndex, 1, math.max(1, #State.quickList))
+		safeCall(listHeader, "SetTitle", string.format("Quick List (%d)", #State.quickList))
+
+		local opts = {}
+		local lines = {}
+		for i, entry in ipairs(State.quickList) do
+			table.insert(opts, string.format("%d. %s", i, truncateLabel(entry.title, 28)))
+			table.insert(lines, string.format("%d. [%s] %s", i, tostring(entry.provider or "Source"), tostring(entry.title or "Script")))
+		end
+		if #opts == 0 then
+			opts = { "None" }
+			lines = { "-- No scripts saved yet. Tap 'Quick List +' on any script." }
+		end
+
+		if not skipDropdownRefresh then
+			safeCall(quickDropdown, "Refresh", opts)
+			safeCall(quickDropdown, "Set", opts[State.selectedQuickIndex] or opts[1], true)
+		end
+
+		local sel = State.quickList[State.selectedQuickIndex]
+		if sel then
+			safeCall(detailText, "SetTitle", truncateLabel(sel.title, 36))
+			safeCall(detailText, "Set", string.format("Source: [%s] | Game: %s", tostring(sel.provider or "Source"), truncateLabel(sel.game or "Universal", 26)))
+		else
+			safeCall(detailText, "SetTitle", "Selected Script")
+			safeCall(detailText, "Set", "No script selected.")
+		end
+		safeCall(overviewConsole, "Set", table.concat(lines, "\n"))
+	end
+
+	State.ui.refreshQuickUI = refreshQuickListTab
+end
+
+local function executeKillSwitch()
+	if State.unloaded then
+		return
+	end
+	State.unloaded = true
+	State.search.requestToken += 1
+
+	for scriptId, _ in pairs(State.activeScripts) do
+		stopAndResetScript(scriptId, true)
+	end
+	table.clear(State.activeScripts)
+	closeAllExternalGuis()
+
+	for gui, _ in pairs(State.hubGuis) do
+		pcall(function()
+			if typeof(gui) == "Instance" then
+				gui:Destroy()
+			end
+		end)
+		State.hubGuis[gui] = nil
+	end
+
+	for idx, conn in ipairs(State.connections) do
+		pcall(function()
+			if typeof(conn) == "RBXScriptConnection" and conn.Connected then
+				conn:Disconnect()
+			end
+		end)
+		State.connections[idx] = nil
+	end
+
+	if State.ui.window and not State.ui.window.unloaded then
+		safeCall(State.ui.window, "Unload")
+	end
+	State.ui.window = nil
+	State.ui.rayfield = nil
+end
+
+local function buildSettingsAndCreditsTab(window)
+	local tab = window:CreateTab({ name = "Settings & Credits", icon = Config.Icons.Rayfield })
+	State.ui.tabs.settings = tab
+
+	tab:CreateText({
+		name = "Auto Locale Detection",
+		text = string.format("Detected Locale: %s (%s)", string.upper(State.detectedLocale), tostring(State.detectedRawLocale)),
+	})
+
+	tab:CreateDropdown({
+		name = "Theme",
+		options = Config.Themes,
+		value = Config.DefaultTheme,
+		flag = "DMThemeSelection",
+		callback = function(selected)
+			State.currentTheme = extractDropdownChoice(selected, Config.DefaultTheme)
+			safeCall(window, "ChangeTheme", State.currentTheme)
+			updateStatusIndicator()
+		end,
+	})
+
+	tab:CreateSlider({
+		name = "Items Per Page",
+		range = { Config.MinPageSize, Config.MaxPageSize },
+		increment = 5,
+		value = Config.ScriptsPageSize,
+		flag = "DMPageSize",
+		callback = function(val, dragging)
+			if dragging then
+				return
+			end
+			local nextSize = math.clamp(tonumber(val) or Config.ScriptsPageSize, Config.MinPageSize, Config.MaxPageSize)
+			if nextSize ~= State.pageSize then
+				State.pageSize = nextSize
+				fetchAndRenderUnifiedSearch({ page = 1, selectTab = false })
+			end
+		end,
+	})
+
+	local rscriptsKeyInput = tab:CreateInput({
+		name = "RScripts API Key",
+		value = State.providerKeys.rscriptsApiKey,
+		placeholder = "Bearer token...",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(v)
+			State.providerKeys.rscriptsApiKey = trimString(v)
+		end,
+	})
+	local rblxscriptsKeyInput = tab:CreateInput({
+		name = "RBLXScripts API Key",
+		value = State.providerKeys.rblxscriptsApiKey,
+		placeholder = "API key...",
+		clearOnFocus = false,
+		forgetState = true,
+		callback = function(v)
+			State.providerKeys.rblxscriptsApiKey = trimString(v)
+		end,
+	})
+	tab:CreateButton({
+		name = "Save Provider Keys",
+		callback = function()
+			State.providerKeys.rscriptsApiKey = trimString(readInputSafe(rscriptsKeyInput, State.providerKeys.rscriptsApiKey))
+			State.providerKeys.rblxscriptsApiKey = trimString(readInputSafe(rblxscriptsKeyInput, State.providerKeys.rblxscriptsApiKey))
+			saveProviderKeys()
+			safeToast("Saved", "API keys saved", 2, Config.Icons.Check)
+		end,
+	})
+
+	tab:CreateKeybind({
+		name = "Toggle Visibility",
+		value = Enum.KeyCode.RightShift,
+		flag = "DMKeybindToggle",
+		callback = function()
+			if not State.unloaded and State.ui.window and not State.ui.window.unloaded then
+				safeCall(window, "ToggleHide")
+			end
+		end,
+	})
+
+	tab:CreateButton({
+		name = "KILL SWITCH",
+		callback = function()
+			executeKillSwitch()
+		end,
+	})
+
+	tab:CreateText({
+		name = Config.HubName .. " (" .. Config.Version .. ")",
+		text = string.format("Author: %s\nSources: %s\n%s", Config.Credits.Author, Config.Credits.Contributors, Config.Credits.Notes),
+	})
+end
+
+-- ============================================================================
+-- 7. INITIALIZATION
+-- ============================================================================
+local function initializeHub()
+	math.randomseed(os.clock() * 1e6 + tick())
+	loadQuickList()
+	loadProviderKeys()
+
+	local shortLocale, rawLocale = detectDeviceAndRobloxLocale()
+	State.detectedLocale = shortLocale
+	State.detectedRawLocale = rawLocale
+
+	local rfOk, Rayfield = pcall(function()
+		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+	end)
+	if not rfOk or type(Rayfield) ~= "table" or type(Rayfield.CreateWindow) ~= "function" then
+		return
+	end
+	State.ui.rayfield = Rayfield
+
+	local winOk, window = pcall(function()
+		return Rayfield:CreateWindow({
+			name = Config.HubName,
+			subtitle = Config.HubSubtitle,
+			theme = Config.DefaultTheme,
+			translations = Config.Translations,
+			translator = function(source, localeId)
+				return translateTextAuto(source, localeId or State.detectedLocale)
+			end,
+			icon = Config.Icons.Configs,
+			fallbackFont = Enum.Font.Gotham,
+			sidebarLayout = true,
+			profile = detectExecutorName() .. " • " .. string.upper(State.detectedLocale),
+			showName = Config.CollapsedPillName,
+			showIcon = Config.Icons.Configs,
+			configuration = {
+				autoSave = true,
+				autoLoad = true,
+				fileName = Config.ConfigFileName,
+			},
+		})
+	end)
+	if not winOk or not window then
+		return
+	end
+	State.ui.window = window
+
+	pcall(function()
+		safeCall(window, "SetLocale", State.detectedLocale)
+	end)
+
+	pcall(function()
+		local parentTarget = getUiParent()
+		for _, child in ipairs(parentTarget:GetChildren()) do
+			if child:IsA("ScreenGui") and string.find(string.lower(child.Name), "rayfield", 1, true) then
+				registerHubGui(child, "RayfieldRoot")
+			end
+		end
+		local conn = parentTarget.ChildAdded:Connect(function(child)
+			if State.unloaded or not child:IsA("ScreenGui") then
+				return
+			end
+			task.defer(function()
+				if not State.unloaded and child.Parent then
+					if string.find(string.lower(child.Name), "rayfield", 1, true) then
+						registerHubGui(child, "RayfieldChild")
+					else
+						trackExternalGui(child, "RuntimeScreenGui", nil)
+					end
+				end
+			end)
+		end)
+		registerConnection(conn)
+	end)
+
+	pcall(function()
+		State.ui.tags.version = window:CreateTag({
+			text = Config.Version,
+			color = Color3.fromRGB(70, 150, 220),
+			order = 1,
+		})
+		State.ui.tags.activeCount = window:CreateTag({
+			text = "Active: 0",
+			color = Color3.fromRGB(55, 180, 120),
+			order = 2,
+		})
+		State.ui.tags.pageTag = window:CreateTag({
+			text = "Pg 1/1",
+			color = Color3.fromRGB(130, 120, 220),
+			order = 3,
+		})
+	end)
+
+	buildSearchTab({})
+	buildDevMurderConsoleTab(window)
+	buildToolsAndSpiesTab(window)
+	buildQuickListTab(window)
+	buildSettingsAndCreditsTab(window)
+
+	if refreshQuickListTab then
+		refreshQuickListTab()
+	end
+	updateStatusIndicator()
+	fetchAndRenderUnifiedSearch({ page = 1, selectTab = false })
+end
+
+initializeHub()
